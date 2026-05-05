@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Player — Erkennst du den Song</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 1rem; text-align: center; }
+      h1 { margin-bottom: 0.25rem; }
+      .status { color: #555; margin-bottom: 2rem; }
+      .status.connected { color: #0a7c2e; }
+      input { display: block; width: 100%; padding: 0.8rem; font-size: 1.1rem; margin-bottom: 1.5rem; box-sizing: border-box; border: 1px solid #ccc; border-radius: 0.5rem; }
+      button { width: 100%; padding: 3rem 1rem; font-size: 2rem; font-weight: 700; background: #d4145a; color: white; border: none; border-radius: 1rem; cursor: pointer; touch-action: manipulation; }
+      button:active { background: #a30f44; }
+      button:disabled { background: #888; cursor: not-allowed; }
+      .feedback { margin-top: 1.5rem; color: #0a7c2e; font-weight: 600; min-height: 1.5em; }
+    </style>
+  </head>
+  <body>
+    <h1>Player</h1>
+    <p class="status" id="status">connecting…</p>
+    <input id="name" type="text" placeholder="Dein Name" autocomplete="off" />
+    <button id="buzz" type="button">BUZZ</button>
+    <p class="feedback" id="feedback"></p>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      const status = document.getElementById("status");
+      const nameInput = document.getElementById("name");
+      const buzz = document.getElementById("buzz");
+      const feedback = document.getElementById("feedback");
+      const socket = io();
+
+      socket.on("connect", () => {
+        status.textContent = `connected (socket ${socket.id})`;
+        status.classList.add("connected");
+        buzz.disabled = false;
+      });
+      socket.on("disconnect", () => {
+        status.textContent = "disconnected";
+        status.classList.remove("connected");
+        buzz.disabled = true;
+      });
+
+      buzz.addEventListener("click", () => {
+        const name = nameInput.value.trim() || "anonymous";
+        socket.emit("lobby:buzz", { name });
+        feedback.textContent = `buzz sent (${name})`;
+      });
+    </script>
+  </body>
+</html>

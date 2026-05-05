@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Host — Erkennst du den Song</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+      h1 { margin-bottom: 0.25rem; }
+      .status { color: #555; margin-bottom: 1.5rem; }
+      .status.connected { color: #0a7c2e; }
+      ul { list-style: none; padding: 0; }
+      li { padding: 0.6rem 0.8rem; margin: 0.3rem 0; background: #f7f7f7; border-left: 4px solid #0a7c2e; border-radius: 0.25rem; font-family: ui-monospace, monospace; font-size: 0.9rem; }
+      .empty { color: #999; font-style: italic; }
+    </style>
+  </head>
+  <body>
+    <h1>Host view</h1>
+    <p class="status" id="status">connecting…</p>
+    <h2>Buzz events</h2>
+    <ul id="events"><li class="empty">no buzzes yet</li></ul>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      const status = document.getElementById("status");
+      const events = document.getElementById("events");
+      const socket = io();
+
+      socket.on("connect", () => {
+        status.textContent = `connected (socket ${socket.id})`;
+        status.classList.add("connected");
+      });
+      socket.on("disconnect", () => {
+        status.textContent = "disconnected";
+        status.classList.remove("connected");
+      });
+
+      socket.on("lobby:buzz:accepted", (event) => {
+        const empty = events.querySelector(".empty");
+        if (empty) empty.remove();
+        const li = document.createElement("li");
+        const t = new Date(event.serverTimeMs).toISOString().substring(11, 23);
+        li.textContent = `${t}  ${event.name}  (${event.socketId})`;
+        events.prepend(li);
+      });
+    </script>
+  </body>
+</html>

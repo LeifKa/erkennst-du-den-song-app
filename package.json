@@ -1,0 +1,9 @@
+{
+  "name": "erkennst-du-den-song",
+  "private": true,
+  "workspaces": ["server"],
+  "scripts": {
+    "dev": "npm run dev -w server",
+    "build": "npm run build -w server"
+  }
+}

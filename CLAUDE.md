@@ -1,0 +1,140 @@
+# Erkennst du den Song — Projektkontext
+
+## Über das Projekt
+
+Eine plattformübergreifende Mobile-App für das Partyspiel "Erkennst du den Song". Alle Spieler sitzen im gleichen Raum, ein Host steuert das Spiel und spielt Songs über einen Bluetooth-Lautsprecher ab, die anderen nutzen ihre Handys als Buzzer.
+
+### Spielablauf
+
+- Ein Host erstellt eine Lobby; andere treten per QR-Code, Link oder Code bei.
+- Spieler organisieren sich in Teams.
+- Host konfiguriert Einstellungen (Teamgröße, Anzahl Runden, Antwortzeit, Bewertungsmodus).
+- Pro Runde wählt der Host einen Song und spielt ihn auf seinem Gerät ab (an Bluetooth-Lautsprecher gekoppelt).
+- Spieler drücken auf ihrem Handy den Buzzer, sobald sie glauben, den Song zu kennen. Das Handy spielt einen Buzzer-Sound ab.
+- Der erste Buzzer sperrt alle anderen. Das buzzende Team hat eine festgelegte Zeit, Songtitel und/oder Interpret zu nennen.
+- Der Host bewertet die Antwort (richtig/falsch). Bei "richtig" gibt es Animation und Sound auf allen Geräten. Bei "falsch" wird das Team für diese Runde gesperrt, andere können weiterraten.
+
+## Tech-Stack
+
+### Frontend (App)
+
+**React Native mit Expo**, Sprache: **TypeScript**.
+
+Begründung:
+- Cross-Platform für iOS und Android aus einer Codebase.
+- Größtes Ökosystem unter den Cross-Platform-Frameworks; sehr gute Spotify-SDK-Unterstützung.
+- TypeScript ist universell einsetzbar (auch fürs Backend), gute Lernkurve aus C++/Python-Hintergrund.
+- Expo erleichtert das Setup und Live-Testing auf echten Geräten.
+
+Phase 1 fokussiert auf Android, iOS folgt später (benötigt Mac und Apple Developer Account).
+
+### Backend (Server)
+
+**Node.js + TypeScript + Socket.IO**.
+
+- Gleiche Sprache wie Frontend → ein Sprachwechsel weniger.
+- Socket.IO ist Standard für Echtzeit-Kommunikation per WebSocket.
+- Läuft als lokaler Server **auf dem Host-Gerät** (siehe Konnektivität unten).
+
+### IDE
+
+**WebStorm** (JetBrains).
+
+- Kostenlos über JetBrains Student Pack mit Uni-E-Mail (Esslingen oder Gdańsk).
+- Alternativ: kostenlose Non-Commercial-Lizenz von JetBrains.
+- Nicht IntelliJ Ultimate — WebStorm ist gleichwertig für JS/TS, ohne Java-Ballast.
+
+## Architektur
+
+### Konnektivitäts-Modell
+
+**Lokales WLAN — Host fungiert als Server.**
+
+Alle Geräte (Host + Spieler) sind im gleichen WLAN. Der Host startet beim Erstellen einer Lobby einen lokalen Server-Prozess auf seinem Handy. Spieler verbinden sich per QR-Code oder Code direkt mit der lokalen IP des Hosts.
+
+**Discovery:** mDNS/Bonjour (Service-Typ `_erkennstdudensong._tcp`) für Auto-Discovery im lokalen Netz. QR-Code mit `lobby://<host-ip>:<port>/<lobby-code>` als primärer Beitrittsweg.
+
+**Begründung dieser Wahl:**
+- Latenz im lokalen WLAN: 3–15 ms typisch — für Buzzer-Logik mehr als ausreichend.
+- Funktioniert ohne Internet (außer Spotify, das braucht Internet).
+- Kein UX-Bruch durch manuelles Hotspot-Aktivieren oder WLAN-Wechsel.
+- Realistisch: Bei einer Party zuhause/WG ist immer ein WLAN da.
+
+**Verworfene Alternativen:**
+- **Host-Hotspot:** Weder iOS noch Android erlauben Apps, programmatisch einen Personal Hotspot zu starten. User müsste manuell aktivieren — UX-Bruch.
+- **Google Nearby Connections:** Android-zentrisch; iOS-Support nur über BLE und sehr langsam. Kein Cross-Platform.
+- **Wi-Fi Aware (NAN):** Apple unterstützt es seit iOS 19 (WWDC 2025), aber Cross-Platform-Implementierung ist 2026 noch unausgereift; kaum Library-Support in React Native. Möglicherweise spätere Ergänzung, aber nicht für v1.
+- **Cloud-Server:** Funktional OK, aber Leif legt Wert auf lokales Setup wegen Unabhängigkeit von Internet-Latenz.
+
+### Buzzer-Race-Condition: Server-seitige Entscheidung
+
+Der Server entscheidet anhand der **Empfangszeit** der Buzzer-Pakete, wer zuerst war. Keine Client-Zeitstempel.
+
+**Begründung:**
+- Im selben WLAN ist die Latenz pro Client praktisch gleich (±2 ms Variation).
+- Server-Empfangszeit ist die "Single Source of Truth", kein Cheating-Angriffsvektor durch manipulierte Client-Zeitstempel.
+- Standardansatz aller kommerziellen Buzzer-Quiz-Anbieter.
+
+### Zeitsynchronisation (optional, später)
+
+**gPTP / IEEE 802.1AS wird *nicht* eingesetzt.** Auf Standard-Smartphone-WLAN-Stacks gibt es keine Hardware-Timestamps und keine Layer-2-API für Apps. Eine echte gPTP-Implementierung ist auf dieser Plattform nicht möglich.
+
+Falls später eine gemeinsame Zeitbasis gebraucht wird (z.B. für synchrone Animations-Starts auf allen Spielergeräten), wird ein **leichter SNTP-ähnlicher Sync** implementiert: Server schickt periodisch Zeit-Pakete, Clients berechnen Offset. Genauigkeit ±5–20 ms — ausreichend für Animations-Sync, aber **nicht** für Buzzer-Entscheidung.
+
+## Spotify-Integration
+
+**Status:** Phase 3 (nach Grundprototyp).
+
+**Wichtige Einschränkungen (Stand 2026):**
+- Spotify-API erfordert für Playback-Endpunkte ein **Premium-Konto**. In unserem Konzept reicht es, dass *der Host* Premium hat — die Spieler buzzern nur und brauchen kein Premium.
+- Im Februar 2026 hat Spotify Developer Mode auf 5 Test-User pro App reduziert; Extended Quota erfordert eine registrierte Firma mit 250.000 MAU. Dieses Projekt bleibt damit realistisch ein Hobby-Projekt für Freundeskreis, kein App-Store-Release.
+- Einige Endpunkte (Top-Artist-Tracks, neue Releases, Bulk-Metadaten) wurden entfernt.
+
+**Implementierung:** Web Playback SDK auf dem Host-Gerät; Host autorisiert sich per OAuth gegen Spotify, App steuert Wiedergabe und holt Metadaten (Titel, Interpret, Cover) für Anzeige und Bewertung.
+
+**Fallback (offen):** Lokale MP3-Dateien oder YouTube-IDs als Song-Quelle, falls Spotify-Restriktionen zu einschränkend werden.
+
+## Repo-Struktur (geplant)
+
+Monorepo mit zwei Hauptpaketen:
+
+```
+erkennst-du-den-song/
+├── CLAUDE.md           ← diese Datei
+├── README.md
+├── package.json        ← Workspaces-Konfiguration
+├── server/             ← Node.js + Socket.IO Backend
+│   ├── src/
+│   ├── package.json
+│   └── tsconfig.json
+└── app/                ← React Native + Expo Frontend
+    ├── src/
+    ├── app.json
+    ├── package.json
+    └── tsconfig.json
+```
+
+Server läuft im Dev-Modus auf dem Entwicklungs-PC; in Produktion wird er als Bundle in die Host-App eingebettet (Phase 2+).
+
+## Roadmap
+
+1. **Phase 1 — Backend-Prototyp:** Server mit Lobby-Logik, Buzzer-Race-Condition, Punktezählung. Test mit einfachem Web-Frontend (HTML + Buzzer-Button) im Browser.
+2. **Phase 2 — Mobile App (Android):** React Native + Expo. Lobby-UI, Buzzer, Team-Management, Discovery via QR-Code/mDNS.
+3. **Phase 3 — Spotify-Integration:** OAuth-Flow für Host, Playback-Steuerung, Metadaten-Anzeige.
+4. **Phase 4 — Server-Embedding & iOS:** Server in App embedden, iOS-Build, Polish (Animationen, Sounds).
+5. **Phase 5 (optional):** Wi-Fi Aware oder Nearby Connections für Internet-unabhängiges Setup; SNTP-Sync für synchrone Animationen.
+
+## Entwicklungs-Setup (Leifs Lenovo Yoga Slim 7)
+
+- Node.js (LTS) installieren
+- WebStorm via JetBrains Student Pack
+- Expo CLI: `npm install -g expo-cli`
+- Expo Go App auf Test-Handy (Android) für Live-Testing
+- Git-Repo auf GitHub anlegen
+
+## Hintergrundinfo zu Leif
+
+- Cybernetics-Studium, sehr gut in C++, ordentlich in Python, **kein** JavaScript-Vorwissen.
+- Lernziel des Projekts: TypeScript/React Native als Industry Standard, Cross-Platform-Mobile-Entwicklung, lokale Netzwerk-Architektur.
+- Bevorzugt strukturierte Erklärungen mit "Warum"-Begründung, nicht nur "Wie".
+- Erasmus-Semester in Gdańsk; Projekt ist Nebenprojekt während des Semesters.
