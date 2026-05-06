@@ -94,43 +94,53 @@ Falls später eine gemeinsame Zeitbasis gebraucht wird (z.B. für synchrone Anim
 
 **Fallback (offen):** Lokale MP3-Dateien oder YouTube-IDs als Song-Quelle, falls Spotify-Restriktionen zu einschränkend werden.
 
-## Repo-Struktur (geplant)
+## Repo-Struktur
 
-Monorepo mit zwei Hauptpaketen:
+Monorepo. **`server/` ist npm-Workspace, `app/` ist eigenständig** (eigene `node_modules`, eigenes Lockfile). Grund: Expo's Metro-Bundler kommt mit npm-Workspaces nicht out-of-the-box klar; der Aufwand für `metro.config.js`-Anpassungen lohnt sich für ein Solo-Projekt nicht.
 
 ```
 erkennst-du-den-song/
 ├── CLAUDE.md           ← diese Datei
 ├── README.md
-├── package.json        ← Workspaces-Konfiguration
-├── server/             ← Node.js + Socket.IO Backend
+├── package.json        ← Workspaces: ["server"]
+├── server/             ← Node.js + Socket.IO Backend (npm-Workspace)
 │   ├── src/
+│   │   ├── index.ts    ← HTTP + Socket.IO + statische Test-Pages
+│   │   └── types.ts
+│   ├── public/         ← host.html, player.html (Browser-Testclient)
 │   ├── package.json
 │   └── tsconfig.json
-└── app/                ← React Native + Expo Frontend
+└── app/                ← React Native + Expo Frontend (standalone)
+    ├── App.tsx         ← Buzzer-Screen
     ├── src/
+    │   ├── storage.ts  ← AsyncStorage-Helper für Server-URL
+    │   └── useSocket.ts
     ├── app.json
     ├── package.json
     └── tsconfig.json
 ```
 
-Server läuft im Dev-Modus auf dem Entwicklungs-PC; in Produktion wird er als Bundle in die Host-App eingebettet (Phase 2+).
+GitHub-Repo: <https://github.com/LeifKa/Erkennst_du_den_Song-App>. Branch `main`. Server läuft im Dev-Modus auf dem Entwicklungs-PC; in Produktion wird er als Bundle in die Host-App eingebettet (Phase 4).
 
 ## Roadmap
 
-1. **Phase 1 — Backend-Prototyp:** Server mit Lobby-Logik, Buzzer-Race-Condition, Punktezählung. Test mit einfachem Web-Frontend (HTML + Buzzer-Button) im Browser.
-2. **Phase 2 — Mobile App (Android):** React Native + Expo. Lobby-UI, Buzzer, Team-Management, Discovery via QR-Code/mDNS.
+1. **Phase 1 — Backend-Prototyp:** ✅ Erledigt. Server (Node.js + Socket.IO + TypeScript) + Browser-Testclient (`server/public/host.html`, `player.html`) für End-to-End-Buzzer-Tests. Lobby-Codes, Teams und Punktezählung sind noch Stubs.
+2. **Phase 2 — Mobile App (Android):** 🚧 In Arbeit. React Native + Expo.
+   - **2a:** ✅ Expo-Scaffold (`app/`, blank-typescript) + Buzzer-Screen (persistierte Server-URL + Name + BUZZ-Button), End-to-End mit Phase-1-Server.
+   - **2b:** Lobby-Codes server-seitig generieren; "Beitritt mit Code"-Schritt vor Buzzer-Screen; mehrere Screens → Navigation-Library.
+   - **2c:** Team-Management (Beitritt zu Team, Anzeige aller Teams).
+   - **2d:** mDNS-Discovery (`_erkennstdudensong._tcp`) + QR-Code-Beitritt (ersetzt manuelle URL-Eingabe). Vermutlich nicht in Expo Go enthalten → Wechsel auf Expo Development Build.
 3. **Phase 3 — Spotify-Integration:** OAuth-Flow für Host, Playback-Steuerung, Metadaten-Anzeige.
 4. **Phase 4 — Server-Embedding & iOS:** Server in App embedden, iOS-Build, Polish (Animationen, Sounds).
 5. **Phase 5 (optional):** Wi-Fi Aware oder Nearby Connections für Internet-unabhängiges Setup; SNTP-Sync für synchrone Animationen.
 
-## Entwicklungs-Setup (Leifs Lenovo Yoga Slim 7)
+## Entwicklungs-Setup
 
-- Node.js (LTS) installieren
-- WebStorm via JetBrains Student Pack
-- Expo CLI: `npm install -g expo-cli`
-- Expo Go App auf Test-Handy (Android) für Live-Testing
-- Git-Repo auf GitHub anlegen
+- Node.js LTS (v22+).
+- WebStorm via JetBrains Student Pack.
+- Expo Go App auf Test-Handy (Android) für Live-Testing — aus Play Store installieren.
+- Backend starten: `npm run dev` aus Repo-Root. App-Dev-Server: `cd app && npx expo start`. Beide auf demselben WLAN wie das Test-Handy.
+- **Hinweis:** Globales `expo-cli` ist seit 2023 deprecated. Stattdessen `npx create-expo-app` zum Scaffolden und `npx expo …` für projektinterne Befehle.
 
 ## Hintergrundinfo zu Leif
 
