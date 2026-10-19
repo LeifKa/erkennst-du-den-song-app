@@ -9,6 +9,7 @@
       h1 { margin-bottom: 0.25rem; }
       .status { color: #555; margin-bottom: 1.5rem; }
       .status.connected { color: #0a7c2e; }
+      .code { font-family: ui-monospace, monospace; font-size: 3rem; font-weight: 800; letter-spacing: 0.5rem; margin: 0.5rem 0 1.5rem; }
       ul { list-style: none; padding: 0; }
       li { padding: 0.6rem 0.8rem; margin: 0.3rem 0; background: #f7f7f7; border-left: 4px solid #0a7c2e; border-radius: 0.25rem; font-family: ui-monospace, monospace; font-size: 0.9rem; }
       .empty { color: #999; font-style: italic; }
@@ -17,22 +18,47 @@
   <body>
     <h1>Host view</h1>
     <p class="status" id="status">connecting…</p>
+    <div>Lobby-Code:</div>
+    <div class="code" id="code">····</div>
+    <h2>Spieler</h2>
+    <ul id="players"><li class="empty">noch niemand beigetreten</li></ul>
     <h2>Buzz events</h2>
     <ul id="events"><li class="empty">no buzzes yet</li></ul>
 
     <script src="/socket.io/socket.io.js"></script>
     <script>
       const status = document.getElementById("status");
+      const codeEl = document.getElementById("code");
+      const players = document.getElementById("players");
       const events = document.getElementById("events");
       const socket = io();
 
       socket.on("connect", () => {
         status.textContent = `connected (socket ${socket.id})`;
         status.classList.add("connected");
+        // A reconnect gets a new socket id, and the server closed the old
+        // lobby on disconnect — so every connect creates a fresh one.
+        socket.emit("lobby:create", (reply) => {
+          codeEl.textContent = reply.ok ? reply.data.code : `Fehler: ${reply.error}`;
+        });
       });
       socket.on("disconnect", () => {
         status.textContent = "disconnected";
         status.classList.remove("connected");
+        codeEl.textContent = "····";
+      });
+
+      socket.on("lobby:state", (state) => {
+        players.innerHTML = "";
+        if (state.players.length === 0) {
+          players.innerHTML = '<li class="empty">noch niemand beigetreten</li>';
+          return;
+        }
+        for (const p of state.players) {
+          const li = document.createElement("li");
+          li.textContent = `${p.name}  (${p.socketId})`;
+          players.append(li);
+        }
       });
 
       socket.on("lobby:buzz:accepted", (event) => {

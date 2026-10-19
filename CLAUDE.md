@@ -106,15 +106,18 @@ erkennst-du-den-song/
 ├── server/             ← Node.js + Socket.IO Backend (npm-Workspace)
 │   ├── src/
 │   │   ├── index.ts    ← HTTP + Socket.IO + statische Test-Pages
+│   │   ├── lobby.ts    ← Lobby-Verwaltung (Codes, Spieler), in-memory
 │   │   └── types.ts
 │   ├── public/         ← host.html, player.html (Browser-Testclient)
 │   ├── package.json
 │   └── tsconfig.json
 └── app/                ← React Native + Expo Frontend (standalone)
-    ├── App.tsx         ← Buzzer-Screen
+    ├── App.tsx         ← Provider + React Navigation (Native Stack)
     ├── src/
-    │   ├── storage.ts  ← AsyncStorage-Helper für Server-URL
-    │   └── useSocket.ts
+    │   ├── GameConnection.tsx ← Context: Socket + Lobby-Mitgliedschaft (überlebt Screen-Wechsel)
+    │   ├── screens/    ← JoinScreen, BuzzerScreen
+    │   ├── storage.ts  ← AsyncStorage-Helper für Server-URL + Name
+    │   └── types.ts    ← Kopie der Event-Typen aus server/src/types.ts (synchron halten!)
     ├── app.json
     ├── package.json
     └── tsconfig.json
@@ -127,7 +130,8 @@ GitHub-Repo: <https://github.com/LeifKa/Erkennst_du_den_Song-App>. Branch `main`
 1. **Phase 1 — Backend-Prototyp:** ✅ Erledigt. Server (Node.js + Socket.IO + TypeScript) + Browser-Testclient (`server/public/host.html`, `player.html`) für End-to-End-Buzzer-Tests. Lobby-Codes, Teams und Punktezählung sind noch Stubs.
 2. **Phase 2 — Mobile App (Android):** 🚧 In Arbeit. React Native + Expo.
    - **2a:** ✅ Expo-Scaffold (`app/`, blank-typescript) + Buzzer-Screen (persistierte Server-URL + Name + BUZZ-Button), End-to-End mit Phase-1-Server.
-   - **2b:** Lobby-Codes server-seitig generieren; "Beitritt mit Code"-Schritt vor Buzzer-Screen; mehrere Screens → Navigation-Library.
+   - **2b:** ✅ Lobby-Codes server-seitig (4 Zeichen, ohne 0/O/1/I/L; Socket.IO-Room pro Lobby); Join-Screen mit Code vor Buzzer-Screen; React Navigation, Screen-Auswahl state-getrieben (`lobby ? Buzzer : Join`). Host-Rolle läuft vorerst nur über `host.html`.
+     - Protokoll: `lobby:create` (ack → code), `lobby:join {code,name}` (ack → LobbyState), `lobby:leave`, `lobby:buzz`; Server sendet `lobby:state`, `lobby:buzz:accepted`, `lobby:closed` (Host weg → Lobby gelöscht).
    - **2c:** Team-Management (Beitritt zu Team, Anzeige aller Teams).
    - **2d:** mDNS-Discovery (`_erkennstdudensong._tcp`) + QR-Code-Beitritt (ersetzt manuelle URL-Eingabe). Vermutlich nicht in Expo Go enthalten → Wechsel auf Expo Development Build.
 3. **Phase 3 — Spotify-Integration:** OAuth-Flow für Host, Playback-Steuerung, Metadaten-Anzeige.

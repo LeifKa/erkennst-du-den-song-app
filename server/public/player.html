@@ -9,43 +9,73 @@
       h1 { margin-bottom: 0.25rem; }
       .status { color: #555; margin-bottom: 2rem; }
       .status.connected { color: #0a7c2e; }
-      input { display: block; width: 100%; padding: 0.8rem; font-size: 1.1rem; margin-bottom: 1.5rem; box-sizing: border-box; border: 1px solid #ccc; border-radius: 0.5rem; }
-      button { width: 100%; padding: 3rem 1rem; font-size: 2rem; font-weight: 700; background: #d4145a; color: white; border: none; border-radius: 1rem; cursor: pointer; touch-action: manipulation; }
-      button:active { background: #a30f44; }
-      button:disabled { background: #888; cursor: not-allowed; }
+      input { display: block; width: 100%; padding: 0.8rem; font-size: 1.1rem; margin-bottom: 1rem; box-sizing: border-box; border: 1px solid #ccc; border-radius: 0.5rem; }
+      #code { text-transform: uppercase; letter-spacing: 0.3rem; font-family: ui-monospace, monospace; }
+      #join { padding: 0.8rem; font-size: 1.1rem; font-weight: 600; background: #444; color: white; border: none; border-radius: 0.5rem; width: 100%; margin-bottom: 1.5rem; cursor: pointer; }
+      #join:disabled { background: #888; cursor: not-allowed; }
+      #buzz { width: 100%; padding: 3rem 1rem; font-size: 2rem; font-weight: 700; background: #d4145a; color: white; border: none; border-radius: 1rem; cursor: pointer; touch-action: manipulation; }
+      #buzz:active { background: #a30f44; }
+      #buzz:disabled { background: #888; cursor: not-allowed; }
       .feedback { margin-top: 1.5rem; color: #0a7c2e; font-weight: 600; min-height: 1.5em; }
+      .error { color: #c41a1a; }
     </style>
   </head>
   <body>
     <h1>Player</h1>
     <p class="status" id="status">connecting…</p>
     <input id="name" type="text" placeholder="Dein Name" autocomplete="off" />
-    <button id="buzz" type="button">BUZZ</button>
+    <input id="code" type="text" placeholder="Lobby-Code" autocomplete="off" maxlength="4" />
+    <button id="join" type="button" disabled>Beitreten</button>
+    <button id="buzz" type="button" disabled>BUZZ</button>
     <p class="feedback" id="feedback"></p>
 
     <script src="/socket.io/socket.io.js"></script>
     <script>
       const status = document.getElementById("status");
       const nameInput = document.getElementById("name");
+      const codeInput = document.getElementById("code");
+      const join = document.getElementById("join");
       const buzz = document.getElementById("buzz");
       const feedback = document.getElementById("feedback");
       const socket = io();
 
+      function showFeedback(text, isError = false) {
+        feedback.textContent = text;
+        feedback.classList.toggle("error", isError);
+      }
+
       socket.on("connect", () => {
         status.textContent = `connected (socket ${socket.id})`;
         status.classList.add("connected");
-        buzz.disabled = false;
+        join.disabled = false;
       });
       socket.on("disconnect", () => {
         status.textContent = "disconnected";
         status.classList.remove("connected");
+        join.disabled = true;
         buzz.disabled = true;
       });
 
-      buzz.addEventListener("click", () => {
+      join.addEventListener("click", () => {
         const name = nameInput.value.trim() || "anonymous";
-        socket.emit("lobby:buzz", { name });
-        feedback.textContent = `buzz sent (${name})`;
+        socket.emit("lobby:join", { code: codeInput.value, name }, (reply) => {
+          if (!reply.ok) {
+            showFeedback(reply.error, true);
+            return;
+          }
+          buzz.disabled = false;
+          showFeedback(`Lobby ${reply.data.code} beigetreten`);
+        });
+      });
+
+      socket.on("lobby:closed", () => {
+        buzz.disabled = true;
+        showFeedback("Lobby wurde vom Host geschlossen", true);
+      });
+
+      buzz.addEventListener("click", () => {
+        socket.emit("lobby:buzz");
+        showFeedback("buzz sent");
       });
     </script>
   </body>
