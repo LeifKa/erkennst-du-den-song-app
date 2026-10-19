@@ -7,10 +7,32 @@ export interface Player {
   name: string;
 }
 
+// idle      -> no round running yet (host picks a song)
+// open      -> buzzers live
+// answering -> someone buzzed first; everyone else is locked until judged
+// resolved  -> round over (correct answer, or everyone guessed wrong)
+export type RoundPhase = "idle" | "open" | "answering" | "resolved";
+
+export interface RoundState {
+  number: number;
+  phase: RoundPhase;
+  /** Who buzzed first; set in "answering", and the winner in "resolved". */
+  buzzer: Player | null;
+  /**
+   * Remaining answer time at the moment the server sent this state.
+   * Relative instead of an absolute deadline, because server and phone
+   * clocks are not synchronized (see CLAUDE.md, Zeitsynchronisation).
+   */
+  answerRemainingMs: number | null;
+  /** Players who guessed wrong this round and may not buzz again. */
+  lockedOut: string[];
+}
+
 export interface LobbyState {
   code: string;
   hostSocketId: string;
   players: Player[];
+  round: RoundState;
 }
 
 // Ack replies: Socket.IO lets the emitter pass a callback as last argument,
@@ -27,10 +49,13 @@ export interface JoinPayload {
   name: string;
 }
 
-export interface BuzzAcceptedEvent {
-  name: string;
-  socketId: string;
-  serverTimeMs: number;
+export interface JudgePayload {
+  correct: boolean;
+}
+
+export interface RoundResultEvent {
+  player: Player;
+  outcome: "correct" | "wrong" | "timeout";
 }
 
 export interface LobbyClosedEvent {

@@ -13,6 +13,7 @@
       #code { text-transform: uppercase; letter-spacing: 0.3rem; font-family: ui-monospace, monospace; }
       #join { padding: 0.8rem; font-size: 1.1rem; font-weight: 600; background: #444; color: white; border: none; border-radius: 0.5rem; width: 100%; margin-bottom: 1.5rem; cursor: pointer; }
       #join:disabled { background: #888; cursor: not-allowed; }
+      .round { font-size: 1.2rem; font-weight: 600; min-height: 1.5em; margin-bottom: 1rem; }
       #buzz { width: 100%; padding: 3rem 1rem; font-size: 2rem; font-weight: 700; background: #d4145a; color: white; border: none; border-radius: 1rem; cursor: pointer; touch-action: manipulation; }
       #buzz:active { background: #a30f44; }
       #buzz:disabled { background: #888; cursor: not-allowed; }
@@ -26,6 +27,7 @@
     <input id="name" type="text" placeholder="Dein Name" autocomplete="off" />
     <input id="code" type="text" placeholder="Lobby-Code" autocomplete="off" maxlength="4" />
     <button id="join" type="button" disabled>Beitreten</button>
+    <p class="round" id="round"></p>
     <button id="buzz" type="button" disabled>BUZZ</button>
     <p class="feedback" id="feedback"></p>
 
@@ -35,9 +37,12 @@
       const nameInput = document.getElementById("name");
       const codeInput = document.getElementById("code");
       const join = document.getElementById("join");
+      const roundEl = document.getElementById("round");
       const buzz = document.getElementById("buzz");
       const feedback = document.getElementById("feedback");
       const socket = io();
+      let round = null;
+      let deadline = null;
 
       function showFeedback(text, isError = false) {
         feedback.textContent = text;
@@ -53,7 +58,8 @@
         status.textContent = "disconnected";
         status.classList.remove("connected");
         join.disabled = true;
-        buzz.disabled = true;
+        round = null;
+        render();
       });
 
       join.addEventListener("click", () => {
@@ -63,19 +69,51 @@
             showFeedback(reply.error, true);
             return;
           }
-          buzz.disabled = false;
           showFeedback(`Lobby ${reply.data.code} beigetreten`);
         });
       });
 
+      socket.on("lobby:state", (state) => {
+        round = state.round;
+        deadline = round.answerRemainingMs === null ? null : Date.now() + round.answerRemainingMs;
+        render();
+      });
+
       socket.on("lobby:closed", () => {
-        buzz.disabled = true;
+        round = null;
+        render();
         showFeedback("Lobby wurde vom Host geschlossen", true);
       });
 
+      socket.on("round:result", (result) => {
+        const who = result.player.socketId === socket.id ? "Du" : result.player.name;
+        const text = { correct: "richtig!", wrong: "falsch", timeout: "Zeit abgelaufen" }[result.outcome];
+        showFeedback(`${who}: ${text}`, result.outcome !== "correct");
+      });
+
+      function render() {
+        const locked = round?.lockedOut.includes(socket.id);
+        buzz.disabled = !round || round.phase !== "open" || locked;
+        if (!round) {
+          roundEl.textContent = "";
+        } else if (round.phase === "idle") {
+          roundEl.textContent = "Warte auf die erste Runde …";
+        } else if (round.phase === "open") {
+          roundEl.textContent = locked ? "Du bist für diese Runde gesperrt" : "Buzzer offen!";
+        } else if (round.phase === "answering") {
+          const s = Math.ceil(Math.max(0, deadline - Date.now()) / 1000);
+          const who = round.buzzer.socketId === socket.id ? "Du bist dran" : `${round.buzzer.name} antwortet`;
+          roundEl.textContent = `${who} … ${s}s`;
+        } else {
+          roundEl.textContent = "Runde vorbei";
+        }
+      }
+      setInterval(render, 250);
+
       buzz.addEventListener("click", () => {
-        socket.emit("lobby:buzz");
-        showFeedback("buzz sent");
+        socket.emit("lobby:buzz", (reply) => {
+          if (!reply.ok) showFeedback(reply.error, true);
+        });
       });
     </script>
   </body>

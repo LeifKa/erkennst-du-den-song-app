@@ -10,8 +10,17 @@
       .status { color: #555; margin-bottom: 1.5rem; }
       .status.connected { color: #0a7c2e; }
       .code { font-family: ui-monospace, monospace; font-size: 3rem; font-weight: 800; letter-spacing: 0.5rem; margin: 0.5rem 0 1.5rem; }
+      .round { padding: 1rem; background: #f7f7f7; border-radius: 0.5rem; font-size: 1.2rem; margin-bottom: 1rem; }
+      .controls { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; }
+      .controls button { flex: 1; padding: 0.8rem; font-size: 1rem; font-weight: 600; border: none; border-radius: 0.5rem; color: white; cursor: pointer; }
+      .controls button:disabled { background: #bbb !important; cursor: not-allowed; }
+      #start { background: #444; }
+      #correct { background: #0a7c2e; }
+      #wrong { background: #c41a1a; }
       ul { list-style: none; padding: 0; }
       li { padding: 0.6rem 0.8rem; margin: 0.3rem 0; background: #f7f7f7; border-left: 4px solid #0a7c2e; border-radius: 0.25rem; font-family: ui-monospace, monospace; font-size: 0.9rem; }
+      li.locked { border-left-color: #c41a1a; text-decoration: line-through; color: #888; }
+      li.buzzer { border-left-color: #d4145a; font-weight: 700; }
       .empty { color: #999; font-style: italic; }
     </style>
   </head>
@@ -20,18 +29,32 @@
     <p class="status" id="status">connecting…</p>
     <div>Lobby-Code:</div>
     <div class="code" id="code">····</div>
+
+    <div class="round" id="round">—</div>
+    <div class="controls">
+      <button id="start" type="button" disabled>Runde starten</button>
+      <button id="correct" type="button" disabled>Richtig</button>
+      <button id="wrong" type="button" disabled>Falsch</button>
+    </div>
+
     <h2>Spieler</h2>
     <ul id="players"><li class="empty">noch niemand beigetreten</li></ul>
-    <h2>Buzz events</h2>
-    <ul id="events"><li class="empty">no buzzes yet</li></ul>
+    <h2>Log</h2>
+    <ul id="events"><li class="empty">noch nichts passiert</li></ul>
 
     <script src="/socket.io/socket.io.js"></script>
     <script>
       const status = document.getElementById("status");
       const codeEl = document.getElementById("code");
+      const roundEl = document.getElementById("round");
+      const startBtn = document.getElementById("start");
+      const correctBtn = document.getElementById("correct");
+      const wrongBtn = document.getElementById("wrong");
       const players = document.getElementById("players");
       const events = document.getElementById("events");
       const socket = io();
+      let deadline = null; // local clock, derived from answerRemainingMs
+      let round = null;
 
       socket.on("connect", () => {
         status.textContent = `connected (socket ${socket.id})`;
@@ -46,9 +69,21 @@
         status.textContent = "disconnected";
         status.classList.remove("connected");
         codeEl.textContent = "····";
+        startBtn.disabled = correctBtn.disabled = wrongBtn.disabled = true;
       });
 
+      startBtn.addEventListener("click", () => socket.emit("round:start"));
+      correctBtn.addEventListener("click", () => socket.emit("round:judge", { correct: true }));
+      wrongBtn.addEventListener("click", () => socket.emit("round:judge", { correct: false }));
+
       socket.on("lobby:state", (state) => {
+        round = state.round;
+        deadline = round.answerRemainingMs === null ? null : Date.now() + round.answerRemainingMs;
+        startBtn.disabled = round.phase === "answering";
+        startBtn.textContent = round.phase === "idle" ? "Runde starten" : "Nächste Runde";
+        correctBtn.disabled = wrongBtn.disabled = round.phase !== "answering";
+        renderRound();
+
         players.innerHTML = "";
         if (state.players.length === 0) {
           players.innerHTML = '<li class="empty">noch niemand beigetreten</li>';
@@ -57,16 +92,43 @@
         for (const p of state.players) {
           const li = document.createElement("li");
           li.textContent = `${p.name}  (${p.socketId})`;
+          if (round.lockedOut.includes(p.socketId)) li.classList.add("locked");
+          if (round.buzzer?.socketId === p.socketId) li.classList.add("buzzer");
           players.append(li);
         }
       });
 
-      socket.on("lobby:buzz:accepted", (event) => {
+      function renderRound() {
+        if (!round) return;
+        const n = `Runde ${round.number}`;
+        switch (round.phase) {
+          case "idle":
+            roundEl.textContent = "Noch keine Runde gestartet";
+            break;
+          case "open":
+            roundEl.textContent = `${n}: Buzzer offen`;
+            break;
+          case "answering": {
+            const s = Math.ceil(Math.max(0, deadline - Date.now()) / 1000);
+            roundEl.textContent = `${n}: ${round.buzzer.name} antwortet … ${s}s`;
+            break;
+          }
+          case "resolved":
+            roundEl.textContent = round.buzzer
+              ? `${n}: ${round.buzzer.name} hat's erraten!`
+              : `${n}: niemand hat's erraten`;
+            break;
+        }
+      }
+      setInterval(renderRound, 250);
+
+      const outcomeText = { correct: "richtig ✔", wrong: "falsch ✘", timeout: "Zeit abgelaufen ⏱" };
+      socket.on("round:result", (result) => {
         const empty = events.querySelector(".empty");
         if (empty) empty.remove();
         const li = document.createElement("li");
-        const t = new Date(event.serverTimeMs).toISOString().substring(11, 23);
-        li.textContent = `${t}  ${event.name}  (${event.socketId})`;
+        const t = new Date().toISOString().substring(11, 19);
+        li.textContent = `${t}  ${result.player.name}: ${outcomeText[result.outcome]}`;
         events.prepend(li);
       });
     </script>

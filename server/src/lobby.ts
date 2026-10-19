@@ -1,13 +1,16 @@
+import { newRound, toRoundState, type Round } from "./round.js";
 import type { LobbyState, Player } from "./types.js";
 
 // No 0/O, 1/I/L — codes get read aloud and typed on phones.
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 4;
 
-interface Lobby {
+export interface Lobby {
   code: string;
   hostSocketId: string;
   players: Map<string, Player>; // keyed by socketId
+  round: Round;
+  answerTimer: ReturnType<typeof setTimeout> | null;
 }
 
 // In-memory only: the server lives on the host's device and a lobby
@@ -19,7 +22,13 @@ export function createLobby(hostSocketId: string): Lobby {
   do {
     code = randomCode();
   } while (lobbies.has(code));
-  const lobby: Lobby = { code, hostSocketId, players: new Map() };
+  const lobby: Lobby = {
+    code,
+    hostSocketId,
+    players: new Map(),
+    round: newRound(),
+    answerTimer: null,
+  };
   lobbies.set(code, lobby);
   return lobby;
 }
@@ -28,8 +37,14 @@ export function getLobby(code: string): Lobby | undefined {
   return lobbies.get(normalizeCode(code));
 }
 
-export function deleteLobby(code: string): void {
-  lobbies.delete(code);
+export function deleteLobby(lobby: Lobby): void {
+  clearAnswerTimer(lobby);
+  lobbies.delete(lobby.code);
+}
+
+export function clearAnswerTimer(lobby: Lobby): void {
+  if (lobby.answerTimer) clearTimeout(lobby.answerTimer);
+  lobby.answerTimer = null;
 }
 
 export function findLobbyBySocket(socketId: string): Lobby | undefined {
@@ -44,6 +59,7 @@ export function toState(lobby: Lobby): LobbyState {
     code: lobby.code,
     hostSocketId: lobby.hostSocketId,
     players: [...lobby.players.values()],
+    round: toRoundState(lobby.round, Date.now()),
   };
 }
 

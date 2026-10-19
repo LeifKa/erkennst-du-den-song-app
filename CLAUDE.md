@@ -107,6 +107,7 @@ erkennst-du-den-song/
 │   ├── src/
 │   │   ├── index.ts    ← HTTP + Socket.IO + statische Test-Pages
 │   │   ├── lobby.ts    ← Lobby-Verwaltung (Codes, Spieler), in-memory
+│   │   ├── round.ts    ← Runden-Zustandsautomat (Buzzer-Sperre), pur, ohne Sockets
 │   │   └── types.ts
 │   ├── public/         ← host.html, player.html (Browser-Testclient)
 │   ├── package.json
@@ -117,7 +118,8 @@ erkennst-du-den-song/
     │   ├── GameConnection.tsx ← Context: Socket + Lobby-Mitgliedschaft (überlebt Screen-Wechsel)
     │   ├── screens/    ← JoinScreen, BuzzerScreen
     │   ├── storage.ts  ← AsyncStorage-Helper für Server-URL + Name
-    │   └── types.ts    ← Kopie der Event-Typen aus server/src/types.ts (synchron halten!)
+    │   ├── types.ts    ← Kopie der Event-Typen aus server/src/types.ts (synchron halten!)
+    │   └── useCountdown.ts
     ├── app.json
     ├── package.json
     └── tsconfig.json
@@ -132,6 +134,7 @@ GitHub-Repo: <https://github.com/LeifKa/Erkennst_du_den_Song-App>. Branch `main`
    - **2a:** ✅ Expo-Scaffold (`app/`, blank-typescript) + Buzzer-Screen (persistierte Server-URL + Name + BUZZ-Button), End-to-End mit Phase-1-Server.
    - **2b:** ✅ Lobby-Codes server-seitig (4 Zeichen, ohne 0/O/1/I/L; Socket.IO-Room pro Lobby); Join-Screen mit Code vor Buzzer-Screen; React Navigation, Screen-Auswahl state-getrieben (`lobby ? Buzzer : Join`). Host-Rolle läuft vorerst nur über `host.html`.
      - Protokoll: `lobby:create` (ack → code), `lobby:join {code,name}` (ack → LobbyState), `lobby:leave`, `lobby:buzz`; Server sendet `lobby:state`, `lobby:buzz:accepted`, `lobby:closed` (Host weg → Lobby gelöscht).
+   - **Buzzer-Sperre:** ✅ Runden-Phasen `idle → open → answering → resolved`. Erster Buzz sperrt alle anderen (Node-Event-Loop verarbeitet Pakete strikt nacheinander in Empfangsreihenfolge → kein Lock nötig). Antwortzeit 10 s (`ANSWER_TIME_MS`, später Host-Einstellung), Ablauf zählt als falsch. Falsch → Spieler für die Runde gesperrt, Buzzer wieder offen; sind alle gesperrt → `resolved`. Host-Events: `round:start`, `round:judge {correct}`; Server sendet `round:result` + Rundenzustand in `lobby:state`. Restzeit wird relativ (`answerRemainingMs`) gesendet, da Uhren nicht synchron. Sperre gilt vorerst **pro Spieler**, mit 2c pro Team.
    - **2c:** Team-Management (Beitritt zu Team, Anzeige aller Teams).
    - **2d:** mDNS-Discovery (`_erkennstdudensong._tcp`) + QR-Code-Beitritt (ersetzt manuelle URL-Eingabe). Vermutlich nicht in Expo Go enthalten → Wechsel auf Expo Development Build.
 3. **Phase 3 — Spotify-Integration:** OAuth-Flow für Host, Playback-Steuerung, Metadaten-Anzeige.
