@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Erkennst du den Song",
-    "slug": "erkennst-du-den-song",
+    "slug": "erkennst-du-den-song-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -37,7 +37,8 @@
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.ACCESS_WIFI_STATE",
         "android.permission.CHANGE_WIFI_MULTICAST_STATE",
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
       ]
     },
     "web": {
@@ -47,7 +48,10 @@
       "expo-web-browser",
       [
         "expo-audio",
-        { "microphonePermission": false, "recordAudioAndroid": false }
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
       ],
       "expo-font",
       "expo-secure-store",
@@ -64,9 +68,17 @@
       [
         "expo-build-properties",
         {
-          "android": { "usesCleartextTraffic": true }
+          "android": {
+            "usesCleartextTraffic": true
+          }
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "daff0ff6-9f80-45c6-8049-073770f90568"
+      }
+    },
+    "owner": "daemolous-team"
   }
 }
