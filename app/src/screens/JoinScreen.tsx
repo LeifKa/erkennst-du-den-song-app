@@ -1,142 +1,183 @@
-import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { useLobbyBrowser, type FoundLobby } from "../discovery";
 import { useGameConnection } from "../GameConnection";
-import { loadName, loadServerUrl, saveName, saveServerUrl } from "../storage";
+import type { JoinTarget } from "../links";
+import type { ScreenProps } from "../navigation";
+import { loadName, loadServerAddress, saveName, saveServerAddress } from "../storage";
+import { border, colors, fonts, radius, space } from "../theme";
+import { Body, Button, Card, ErrorText, Input, Label, Row, Screen } from "../ui";
 
 const CODE_LENGTH = 4;
 
-export function JoinScreen() {
-  const { join, closedReason } = useGameConnection();
-  const [serverUrl, setServerUrl] = useState("");
+export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
+  const { join } = useGameConnection();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
+  const [address, setAddress] = useState("");
+  const [manual, setManual] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { lobbies, available } = useLobbyBrowser(true);
+  const target = route.params?.target;
+  const autoJoined = useRef<JoinTarget | null>(null);
 
   useEffect(() => {
-    loadServerUrl().then(setServerUrl);
     loadName().then(setName);
+    loadServerAddress().then(setAddress);
   }, []);
 
-  const canJoin = !busy && serverUrl.trim() !== "" && code.length === CODE_LENGTH;
+  // Coming from a QR code / link: join right away if we know the player's name.
+  useEffect(() => {
+    if (!target || autoJoined.current === target) return;
+    autoJoined.current = target;
+    setCode(target.code);
+    setAddress(`${target.host}:${target.port}`);
+    loadName().then((n) => {
+      if (n.trim()) doJoin(`${target.host}:${target.port}`, target.code, n);
+      else setError("Gib noch deinen Namen ein und tippe auf Beitreten.");
+    });
+  }, [target]);
 
-  async function onJoin() {
-    const url = serverUrl.trim();
-    const trimmedName = name.trim() || "anonymous";
-    saveServerUrl(url);
-    saveName(trimmedName);
+  async function doJoin(addr: string, lobbyCode: string, playerName = name) {
+    const trimmed = playerName.trim();
+    if (!trimmed) {
+      setError("Bitte gib zuerst deinen Namen ein");
+      return;
+    }
+    saveName(trimmed);
     setBusy(true);
     setError(null);
     try {
       // On success the lobby state flips to non-null and the navigator
-      // swaps this screen for the buzzer — no explicit navigate() needed.
-      await join(url, code, trimmedName);
+      // swaps to the lobby screen — no explicit navigate() needed.
+      await join(addr, lobbyCode, trimmed);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   }
 
-  const message = error ?? closedReason;
+  function onManualJoin() {
+    saveServerAddress(address.trim());
+    doJoin(address.trim(), code);
+  }
 
   return (
-    <SafeAreaView style={styles.safe} edges={["bottom"]}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <View style={styles.container}>
-          <Text style={styles.label}>Lobby-Code</Text>
-          <TextInput
-            style={[styles.input, styles.codeInput]}
+    <Screen>
+      <Label>Dein Name</Label>
+      <Input value={name} onChangeText={setName} placeholder="z. B. Leif" autoCorrect={false} maxLength={24} />
+
+      <Row style={styles.sectionHead}>
+        <Label>Lobbys in der Nähe</Label>
+        {available && <ActivityIndicator size="small" color={colors.muted} />}
+      </Row>
+      {!available ? (
+        <Card color={colors.faint}>
+          <Body muted>
+            Automatische Suche gibt es nur im Development Build. Scanne den QR-Code des Hosts oder gib den Code
+            manuell ein.
+          </Body>
+        </Card>
+      ) : lobbies.length === 0 ? (
+        <Body muted>Suche läuft … Der Host muss im selben WLAN sein.</Body>
+      ) : (
+        lobbies.map((l) => (
+          <LobbyRow key={l.name} lobby={l} disabled={busy} onPress={() => doJoin(`${l.host}:${l.port}`, l.code)} />
+        ))
+      )}
+
+      <Button title="QR-Code scannen" icon="📷" variant="secondary" onPress={() => navigation.navigate("Scan")} />
+
+      <Button
+        title={manual ? "Manuelle Eingabe ausblenden" : "Code manuell eingeben"}
+        variant="ghost"
+        onPress={() => setManual(!manual)}
+      />
+      {manual && (
+        <Card>
+          <Label>Lobby-Code</Label>
+          <Input
+            big
             value={code}
             onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
             autoCapitalize="characters"
             autoCorrect={false}
             maxLength={CODE_LENGTH}
             placeholder="ABCD"
-            editable={!busy}
           />
-
-          <Text style={styles.label}>Dein Name</Text>
-          <TextInput
-            style={styles.input}
-            value={name}
-            onChangeText={setName}
-            autoCorrect={false}
-            placeholder="z.B. Leif"
-            editable={!busy}
-          />
-
-          <Text style={styles.label}>Server-URL</Text>
-          <TextInput
-            style={styles.input}
-            value={serverUrl}
-            onChangeText={setServerUrl}
+          <Label>Adresse des Hosts</Label>
+          <Input
+            value={address}
+            onChangeText={setAddress}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
-            placeholder="http://192.168.x.x:3000"
-            editable={!busy}
+            placeholder="192.168.0.42:3000"
           />
+          <Button
+            title="Beitreten"
+            onPress={onManualJoin}
+            busy={busy}
+            disabled={code.length !== CODE_LENGTH || !address.trim()}
+          />
+        </Card>
+      )}
 
-          <Pressable
-            style={[styles.joinBtn, !canJoin && styles.joinBtnDisabled]}
-            onPress={onJoin}
-            disabled={!canJoin}
-          >
-            {busy ? (
-              <ActivityIndicator color="white" />
-            ) : (
-              <Text style={styles.joinBtnText}>Beitreten</Text>
-            )}
-          </Pressable>
+      {busy && !manual && <ActivityIndicator color={colors.primary} />}
+      <ErrorText>{error}</ErrorText>
+    </Screen>
+  );
+}
 
-          {message && <Text style={styles.error}>{message}</Text>}
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+function LobbyRow({ lobby, onPress, disabled }: { lobby: FoundLobby; onPress(): void; disabled: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [styles.lobby, pressed && styles.lobbyPressed]}
+    >
+      <Text style={styles.lobbyCode}>{lobby.code}</Text>
+      <View style={styles.flex}>
+        <Text style={styles.lobbyName}>Lobby {lobby.code}</Text>
+        <Text style={styles.lobbyHost}>
+          {lobby.host}:{lobby.port}
+        </Text>
+      </View>
+      <Text style={styles.lobbyArrow}>→</Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#fff" },
   flex: { flex: 1 },
-  container: { flex: 1, padding: 20, gap: 8 },
-  label: { fontSize: 13, color: "#555", marginTop: 8 },
-  input: {
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-  },
-  codeInput: {
-    fontSize: 32,
-    fontWeight: "800",
-    letterSpacing: 8,
-    textAlign: "center",
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace" }),
-  },
-  joinBtn: {
-    marginTop: 20,
-    paddingVertical: 14,
-    borderRadius: 8,
-    backgroundColor: "#d4145a",
+  sectionHead: { justifyContent: "space-between", marginTop: space.sm },
+  lobby: {
+    flexDirection: "row",
     alignItems: "center",
+    gap: space.md,
+    backgroundColor: colors.card,
+    borderWidth: border.width,
+    borderBottomWidth: border.edge,
+    borderColor: colors.ink,
+    borderRadius: radius.md,
+    padding: space.md,
   },
-  joinBtnDisabled: { backgroundColor: "#bbb" },
-  joinBtnText: { color: "white", fontSize: 17, fontWeight: "700" },
-  error: { textAlign: "center", marginTop: 12, color: "#c41a1a", fontSize: 14 },
+  lobbyPressed: { borderBottomWidth: border.width, marginTop: border.edge - border.width },
+  lobbyCode: {
+    fontFamily: fonts.bold,
+    fontSize: 22,
+    letterSpacing: 3,
+    color: colors.ink,
+    backgroundColor: colors.yellow,
+    borderRadius: radius.sm,
+    borderWidth: 2,
+    borderColor: colors.ink,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    overflow: "hidden",
+  },
+  lobbyName: { fontFamily: fonts.bold, fontSize: 17, color: colors.ink },
+  lobbyHost: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
+  lobbyArrow: { fontFamily: fonts.bold, fontSize: 24, color: colors.ink },
 });

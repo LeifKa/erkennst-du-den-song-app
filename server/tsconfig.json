@@ -1,11 +1,13 @@
 {
+  // Typecheck only — tsx runs the TypeScript directly. No emit, because the
+  // shared engine is imported from ../app/src (outside this package).
   "compilerOptions": {
     "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "lib": ["ES2022"],
-    "rootDir": "src",
-    "outDir": "dist",
+    "types": ["node"],
+    "noEmit": true,
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -13,8 +15,7 @@
     "resolveJsonModule": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "sourceMap": true
+    "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src", "test", "../app/src/engine", "../app/src/net/wsServer.ts"]
 }

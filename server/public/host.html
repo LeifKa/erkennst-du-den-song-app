@@ -9,128 +9,132 @@
       h1 { margin-bottom: 0.25rem; }
       .status { color: #555; margin-bottom: 1.5rem; }
       .status.connected { color: #0a7c2e; }
-      .code { font-family: ui-monospace, monospace; font-size: 3rem; font-weight: 800; letter-spacing: 0.5rem; margin: 0.5rem 0 1.5rem; }
+      .code { font-family: ui-monospace, monospace; font-size: 3rem; font-weight: 800; letter-spacing: 0.5rem; margin: 0.5rem 0 1rem; }
       .round { padding: 1rem; background: #f7f7f7; border-radius: 0.5rem; font-size: 1.2rem; margin-bottom: 1rem; }
-      .controls { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; }
-      .controls button { flex: 1; padding: 0.8rem; font-size: 1rem; font-weight: 600; border: none; border-radius: 0.5rem; color: white; cursor: pointer; }
-      .controls button:disabled { background: #bbb !important; cursor: not-allowed; }
-      #start { background: #444; }
-      #correct { background: #0a7c2e; }
-      #wrong { background: #c41a1a; }
+      .row { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+      .row input { flex: 1; padding: 0.6rem; font-size: 1rem; }
+      button { flex: 1; padding: 0.8rem; font-size: 1rem; font-weight: 600; border: none; border-radius: 0.5rem; color: white; background: #444; cursor: pointer; }
+      button:disabled { background: #bbb !important; cursor: not-allowed; }
+      .ok { background: #0a7c2e; }
+      .bad { background: #c41a1a; }
       ul { list-style: none; padding: 0; }
       li { padding: 0.6rem 0.8rem; margin: 0.3rem 0; background: #f7f7f7; border-left: 4px solid #0a7c2e; border-radius: 0.25rem; font-family: ui-monospace, monospace; font-size: 0.9rem; }
       li.locked { border-left-color: #c41a1a; text-decoration: line-through; color: #888; }
-      li.buzzer { border-left-color: #d4145a; font-weight: 700; }
-      .empty { color: #999; font-style: italic; }
+      .error { color: #c41a1a; min-height: 1.2rem; }
     </style>
   </head>
   <body>
     <h1>Host view</h1>
     <p class="status" id="status">connecting…</p>
-    <div>Lobby-Code:</div>
     <div class="code" id="code">····</div>
-
     <div class="round" id="round">—</div>
-    <div class="controls">
-      <button id="start" type="button" disabled>Runde starten</button>
-      <button id="correct" type="button" disabled>Richtig</button>
-      <button id="wrong" type="button" disabled>Falsch</button>
+
+    <div class="row">
+      <input id="title" placeholder="Songtitel (optional)" />
+      <input id="artist" placeholder="Interpret (optional)" />
     </div>
+    <div class="row">
+      <button id="start-game">Spiel starten</button>
+      <button id="start-round">Runde starten</button>
+      <button id="skip">Überspringen</button>
+      <button id="finish">Spiel beenden</button>
+      <button id="restart">Neues Spiel</button>
+    </div>
+    <div class="row">
+      <button id="wrong" class="bad">Falsch</button>
+      <button id="p1" class="ok">Richtig (+1)</button>
+      <button id="p2" class="ok">Beides (+2)</button>
+    </div>
+    <p class="error" id="error"></p>
 
-    <h2>Spieler</h2>
-    <ul id="players"><li class="empty">noch niemand beigetreten</li></ul>
-    <h2>Log</h2>
-    <ul id="events"><li class="empty">noch nichts passiert</li></ul>
+    <h2>Teams</h2>
+    <ul id="teams"></ul>
 
-    <script src="/socket.io/socket.io.js"></script>
+    <script src="/client.js"></script>
     <script>
-      const status = document.getElementById("status");
-      const codeEl = document.getElementById("code");
-      const roundEl = document.getElementById("round");
-      const startBtn = document.getElementById("start");
-      const correctBtn = document.getElementById("correct");
-      const wrongBtn = document.getElementById("wrong");
-      const players = document.getElementById("players");
-      const events = document.getElementById("events");
-      const socket = io();
-      let deadline = null; // local clock, derived from answerRemainingMs
-      let round = null;
+      const $ = (id) => document.getElementById(id);
+      let state = null;
+      let receivedAt = 0;
 
-      socket.on("connect", () => {
-        status.textContent = `connected (socket ${socket.id})`;
-        status.classList.add("connected");
-        // A reconnect gets a new socket id, and the server closed the old
-        // lobby on disconnect — so every connect creates a fresh one.
-        socket.emit("lobby:create", (reply) => {
-          codeEl.textContent = reply.ok ? reply.data.code : `Fehler: ${reply.error}`;
-        });
-      });
-      socket.on("disconnect", () => {
-        status.textContent = "disconnected";
-        status.classList.remove("connected");
-        codeEl.textContent = "····";
-        startBtn.disabled = correctBtn.disabled = wrongBtn.disabled = true;
-      });
-
-      startBtn.addEventListener("click", () => socket.emit("round:start"));
-      correctBtn.addEventListener("click", () => socket.emit("round:judge", { correct: true }));
-      wrongBtn.addEventListener("click", () => socket.emit("round:judge", { correct: false }));
-
-      socket.on("lobby:state", (state) => {
-        round = state.round;
-        deadline = round.answerRemainingMs === null ? null : Date.now() + round.answerRemainingMs;
-        startBtn.disabled = round.phase === "answering";
-        startBtn.textContent = round.phase === "idle" ? "Runde starten" : "Nächste Runde";
-        correctBtn.disabled = wrongBtn.disabled = round.phase !== "answering";
-        renderRound();
-
-        players.innerHTML = "";
-        if (state.players.length === 0) {
-          players.innerHTML = '<li class="empty">noch niemand beigetreten</li>';
-          return;
-        }
-        for (const p of state.players) {
-          const li = document.createElement("li");
-          li.textContent = `${p.name}  (${p.socketId})`;
-          if (round.lockedOut.includes(p.socketId)) li.classList.add("locked");
-          if (round.buzzer?.socketId === p.socketId) li.classList.add("buzzer");
-          players.append(li);
-        }
-      });
-
-      function renderRound() {
-        if (!round) return;
-        const n = `Runde ${round.number}`;
-        switch (round.phase) {
-          case "idle":
-            roundEl.textContent = "Noch keine Runde gestartet";
-            break;
-          case "open":
-            roundEl.textContent = `${n}: Buzzer offen`;
-            break;
-          case "answering": {
-            const s = Math.ceil(Math.max(0, deadline - Date.now()) / 1000);
-            roundEl.textContent = `${n}: ${round.buzzer.name} antwortet … ${s}s`;
-            break;
+      const game = connectGame({
+        async onOpen() {
+          $("status").textContent = "verbunden";
+          $("status").classList.add("connected");
+          // Reload = new lobby; the host's clientId stays the same per tab.
+          const reply = await game.request({ t: "lobby:create", clientId: clientId() });
+          $("code").textContent = reply.ok ? reply.data.code : `Fehler: ${reply.error}`;
+        },
+        onClose() {
+          $("status").textContent = "getrennt";
+          $("status").classList.remove("connected");
+        },
+        onMessage(msg) {
+          if (msg.t === "state") {
+            state = msg.state;
+            receivedAt = Date.now();
+            render();
           }
-          case "resolved":
-            roundEl.textContent = round.buzzer
-              ? `${n}: ${round.buzzer.name} hat's erraten!`
-              : `${n}: niemand hat's erraten`;
-            break;
+        },
+      });
+
+      async function act(msg) {
+        const reply = await game.request(msg);
+        $("error").textContent = reply.ok ? "" : reply.error;
+      }
+
+      $("start-game").onclick = () => act({ t: "game:start" });
+      $("start-round").onclick = () => {
+        const title = $("title").value.trim();
+        const artist = $("artist").value.trim();
+        act({ t: "round:start", song: title || artist ? { title, artist, coverUrl: null } : null });
+      };
+      $("skip").onclick = () => act({ t: "round:skip" });
+      $("finish").onclick = () => act({ t: "game:finish" });
+      $("restart").onclick = () => act({ t: "game:restart" });
+      $("wrong").onclick = () => act({ t: "round:judge", points: 0 });
+      $("p1").onclick = () => act({ t: "round:judge", points: 1 });
+      $("p2").onclick = () => act({ t: "round:judge", points: 2 });
+
+      function render() {
+        if (!state) return;
+        const r = state.round;
+        const phase = state.phase;
+        $("start-game").disabled = phase !== "lobby";
+        $("start-round").disabled = phase !== "playing" || r.phase === "open" || r.phase === "answering";
+        $("skip").disabled = !(r.phase === "open" || r.phase === "answering");
+        $("finish").disabled = phase !== "playing";
+        $("restart").disabled = phase === "lobby";
+        $("wrong").disabled = $("p1").disabled = r.phase !== "answering";
+        $("p2").disabled = r.phase !== "answering" || state.settings.scoring !== "split";
+
+        const teamName = (id) => state.teams.find((t) => t.id === id)?.name ?? "?";
+        let text;
+        if (phase === "lobby") text = "Lobby — Teams bilden sich";
+        else if (phase === "finished") text = "Spiel beendet";
+        else if (r.phase === "idle") text = "Noch keine Runde gestartet";
+        else if (r.phase === "open") text = `Runde ${r.number}/${state.settings.totalRounds}: Buzzer offen`;
+        else if (r.phase === "answering")
+          text = `Runde ${r.number}: ${r.buzzer.name} (${teamName(r.buzzer.teamId)}) antwortet … ${remainingSeconds(r, receivedAt)}s`;
+        else text = `Runde ${r.number}: ${r.song ? `${r.song.title} — ${r.song.artist}` : "aufgelöst"}`;
+        $("round").textContent = text;
+
+        const ul = $("teams");
+        ul.innerHTML = "";
+        for (const team of state.teams) {
+          const li = document.createElement("li");
+          const members = state.players.filter((p) => p.teamId === team.id).map((p) => p.name + (p.connected ? "" : " (offline)"));
+          li.textContent = `${team.name}: ${team.score} Pkt — ${members.join(", ")}`;
+          if (r.lockedTeams.includes(team.id)) li.classList.add("locked");
+          ul.append(li);
+        }
+        const loners = state.players.filter((p) => !p.teamId);
+        if (loners.length) {
+          const li = document.createElement("li");
+          li.textContent = `ohne Team: ${loners.map((p) => p.name).join(", ")}`;
+          ul.append(li);
         }
       }
-      setInterval(renderRound, 250);
-
-      const outcomeText = { correct: "richtig ✔", wrong: "falsch ✘", timeout: "Zeit abgelaufen ⏱" };
-      socket.on("round:result", (result) => {
-        const empty = events.querySelector(".empty");
-        if (empty) empty.remove();
-        const li = document.createElement("li");
-        const t = new Date().toISOString().substring(11, 19);
-        li.textContent = `${t}  ${result.player.name}: ${outcomeText[result.outcome]}`;
-        events.prepend(li);
-      });
+      setInterval(render, 250);
     </script>
   </body>
 </html>

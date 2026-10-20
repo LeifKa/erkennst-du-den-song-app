@@ -4,6 +4,8 @@
   "workspaces": ["server"],
   "scripts": {
     "dev": "npm run dev -w server",
-    "build": "npm run build -w server"
+    "start": "npm run start -w server",
+    "test": "npm run test -w server",
+    "typecheck": "npm run typecheck -w server && npm --prefix app run typecheck"
   }
 }

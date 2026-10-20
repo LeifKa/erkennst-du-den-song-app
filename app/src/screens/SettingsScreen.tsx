@@ -1,0 +1,126 @@
+import { useEffect, useState } from "react";
+import { Linking, StyleSheet, Text } from "react-native";
+import { useMusic } from "../host/Music";
+import { canDiscover, canHostOnDevice, isExpoGo } from "../native";
+import { spotifyRedirectUri } from "../spotify/auth";
+import {
+  loadName,
+  loadServerAddress,
+  loadSpotifyClientId,
+  saveName,
+  saveServerAddress,
+  saveSpotifyClientId,
+} from "../storage";
+import { colors, fonts } from "../theme";
+import { Body, Button, Card, ErrorText, Heading, Input, Label, Screen } from "../ui";
+
+export function SettingsScreen() {
+  const music = useMusic();
+  const [name, setName] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [address, setAddress] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadName().then(setName);
+    loadSpotifyClientId().then(setClientId);
+    loadServerAddress().then(setAddress);
+  }, []);
+
+  async function onSave() {
+    await saveName(name.trim());
+    await saveSpotifyClientId(clientId);
+    await saveServerAddress(address.trim());
+    await music.refresh();
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1500);
+  }
+
+  async function onSpotify() {
+    setError(null);
+    try {
+      if (music.loggedIn) await music.logout();
+      else {
+        await onSave();
+        await music.login();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  return (
+    <Screen footer={<Button title={saved ? "Gespeichert ✓" : "Speichern"} onPress={onSave} />}>
+      <Label>Dein Name</Label>
+      <Input value={name} onChangeText={setName} placeholder="z. B. Leif" maxLength={24} />
+
+      <Heading>Spotify (für Hosts)</Heading>
+      <Card>
+        <Body>
+          1. Auf <Text style={styles.link} onPress={() => Linking.openURL("https://developer.spotify.com/dashboard")}>developer.spotify.com/dashboard</Text> eine App
+          anlegen (API: „Web API“).{"\n"}
+          2. Diese Redirect-URI eintragen:
+        </Body>
+        <Text selectable style={styles.mono}>
+          {spotifyRedirectUri()}
+        </Text>
+        <Body>3. Die Client-ID hier einfügen. Bis zu 5 Spotify-Konten kannst du unter „User Management“ freischalten.</Body>
+        <Input
+          value={clientId}
+          onChangeText={setClientId}
+          placeholder="Client-ID"
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+        <Button
+          title={music.loggedIn ? "Von Spotify abmelden" : "Bei Spotify anmelden"}
+          size="sm"
+          variant="secondary"
+          disabled={!clientId.trim()}
+          onPress={onSpotify}
+        />
+        <ErrorText>{error}</ErrorText>
+      </Card>
+
+      <Heading>Netzwerk</Heading>
+      <Card color={colors.faint}>
+        <Body>
+          Hosten auf diesem Handy: {canHostOnDevice ? "✓ verfügbar" : "✗ nicht verfügbar"}
+          {"\n"}Lobby-Suche (mDNS): {canDiscover ? "✓ verfügbar" : "✗ nicht verfügbar"}
+        </Body>
+        {isExpoGo && (
+          <Body muted style={styles.small}>
+            Du nutzt Expo Go. Für Hosten auf dem Handy und die Lobby-Suche brauchst du den Development Build (siehe
+            README).
+          </Body>
+        )}
+        <Label>Dev-Server-Adresse</Label>
+        <Input
+          value={address}
+          onChangeText={setAddress}
+          placeholder="192.168.0.42:3000"
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+        />
+        <Body muted style={styles.small}>
+          Wird zum Hosten genutzt, wenn das Handy selbst keinen Server starten kann (PC: „npm run dev“).
+        </Body>
+      </Card>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  link: { color: colors.primary, fontFamily: fonts.bold, textDecorationLine: "underline" },
+  mono: {
+    fontFamily: "monospace",
+    fontSize: 14,
+    color: colors.ink,
+    backgroundColor: colors.faint,
+    padding: 8,
+    borderRadius: 8,
+  },
+  small: { fontSize: 13 },
+});

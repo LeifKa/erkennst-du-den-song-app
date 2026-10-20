@@ -1,0 +1,267 @@
+import { Buffer } from "buffer";
+
+// Minimal WebSocket server (RFC 6455) on top of a raw TCP socket.
+//
+// Why hand-rolled: on the host phone there is no Node.js, so neither
+// Socket.IO nor the `ws` library can run there. What React Native *can* do
+// (via react-native-tcp-socket) is accept TCP connections. WebSocket is a
+// small protocol on top of TCP: one HTTP "Upgrade" handshake, then
+// length-prefixed frames. That fits in this file, and every phone and
+// browser already ships a WebSocket *client*.
+//
+// Deliberately transport-agnostic: anything with on("data"|"close"|"error"),
+// write() and destroy() works — react-native-tcp-socket on the phone, and
+// Node's `net` module in the tests (server/test/wsServer.test.ts).
+
+const HANDSHAKE_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const MAX_HEADER_BYTES = 8 * 1024;
+const MAX_MESSAGE_BYTES = 1024 * 1024;
+const PING_INTERVAL_MS = 10_000;
+const IDLE_TIMEOUT_MS = 30_000;
+
+const OP_CONTINUATION = 0x0;
+const OP_TEXT = 0x1;
+const OP_BINARY = 0x2;
+const OP_CLOSE = 0x8;
+const OP_PING = 0x9;
+const OP_PONG = 0xa;
+
+/** The subset of a TCP socket this server needs. */
+export interface RawSocket {
+  on(event: "data", listener: (data: Uint8Array | string) => void): unknown;
+  on(event: "close", listener: () => void): unknown;
+  on(event: "error", listener: (err: Error) => void): unknown;
+  write(data: Uint8Array): unknown;
+  /** Flush pending writes, then close. */
+  end(): unknown;
+  destroy(): unknown;
+}
+
+export interface WsConnection {
+  readonly id: string;
+  send(text: string): void;
+  close(): void;
+}
+
+export interface WsServerOptions {
+  /** base64(SHA-1(input)) — injected because the crypto API differs per platform. */
+  sha1Base64(input: string): Promise<string>;
+  onOpen(conn: WsConnection): void;
+  onMessage(conn: WsConnection, text: string): void;
+  onClose(conn: WsConnection): void;
+  /** Body returned to plain HTTP requests (e.g. a browser opening the URL). */
+  httpBody?: string;
+}
+
+let nextId = 1;
+
+/** Returns a function to call with every accepted TCP socket. */
+export function createWsServer(opts: WsServerOptions): (socket: RawSocket) => void {
+  return (socket) => new Connection(socket, opts);
+}
+
+class Connection implements WsConnection {
+  readonly id = `ws${nextId++}`;
+  private state: "http" | "handshaking" | "open" | "closed" = "http";
+  private buf: Buffer = Buffer.alloc(0);
+  private fragments: Buffer[] = [];
+  private fragmentOpcode = 0;
+  private lastSeen = Date.now();
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(
+    private readonly socket: RawSocket,
+    private readonly opts: WsServerOptions,
+  ) {
+    socket.on("data", (data) => this.onData(data));
+    socket.on("close", () => this.teardown());
+    socket.on("error", () => this.teardown());
+  }
+
+  send(text: string): void {
+    if (this.state === "open") this.writeFrame(OP_TEXT, Buffer.from(text, "utf8"));
+  }
+
+  close(): void {
+    if (this.state !== "open") return;
+    this.writeFrame(OP_CLOSE, Buffer.from([0x03, 0xe8])); // 1000 = normal closure
+    this.teardown(true);
+  }
+
+  // ---------- input ----------
+
+  private onData(data: Uint8Array | string): void {
+    if (this.state === "closed") return;
+    this.lastSeen = Date.now();
+    const chunk = typeof data === "string" ? Buffer.from(data, "latin1") : Buffer.from(data);
+    this.buf = Buffer.concat([this.buf, chunk]);
+    if (this.state === "http") this.readHandshake();
+    else if (this.state === "open") this.readFrames();
+    // "handshaking": keep buffering until the async accept key is ready.
+  }
+
+  private readHandshake(): void {
+    const end = this.buf.indexOf("\r\n\r\n");
+    if (end < 0) {
+      if (this.buf.length > MAX_HEADER_BYTES) this.teardown();
+      return;
+    }
+    const head = this.buf.subarray(0, end).toString("latin1");
+    this.buf = this.buf.subarray(end + 4);
+    const headers = parseHeaders(head);
+    const key = headers["sec-websocket-key"];
+
+    if (headers["upgrade"]?.toLowerCase() !== "websocket" || !key) {
+      const body = this.opts.httpBody ?? "WebSocket endpoint";
+      const res =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n" +
+        `Content-Length: ${Buffer.byteLength(body, "utf8")}\r\nConnection: close\r\n\r\n${body}`;
+      this.socket.write(Buffer.from(res, "utf8"));
+      this.teardown(true);
+      return;
+    }
+
+    this.state = "handshaking";
+    this.opts
+      .sha1Base64(key + HANDSHAKE_GUID)
+      .then((accept) => {
+        if (this.state !== "handshaking") return;
+        const res =
+          "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+          `Sec-WebSocket-Accept: ${accept}\r\n\r\n`;
+        this.socket.write(Buffer.from(res, "latin1"));
+        this.state = "open";
+        this.pingTimer = setInterval(() => this.heartbeat(), PING_INTERVAL_MS);
+        this.opts.onOpen(this);
+        this.readFrames(); // frames that arrived while we were hashing
+      })
+      .catch(() => this.teardown());
+  }
+
+  private readFrames(): void {
+    while (this.state === "open" && this.buf.length >= 2) {
+      const b0 = this.buf[0];
+      const b1 = this.buf[1];
+      const fin = (b0 & 0x80) !== 0;
+      const opcode = b0 & 0x0f;
+      const masked = (b1 & 0x80) !== 0;
+      let len = b1 & 0x7f;
+      let offset = 2;
+      if (len === 126) {
+        if (this.buf.length < 4) return;
+        len = this.buf.readUInt16BE(2);
+        offset = 4;
+      } else if (len === 127) {
+        if (this.buf.length < 10) return;
+        if (this.buf.readUInt32BE(2) !== 0) return this.fail();
+        len = this.buf.readUInt32BE(6);
+        offset = 10;
+      }
+      // Clients must mask every frame (RFC 6455 §5.1).
+      if (!masked || len > MAX_MESSAGE_BYTES) return this.fail();
+      if (this.buf.length < offset + 4 + len) return; // wait for the rest
+
+      const mask = this.buf.subarray(offset, offset + 4);
+      const payload = Buffer.from(this.buf.subarray(offset + 4, offset + 4 + len));
+      for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+      this.buf = this.buf.subarray(offset + 4 + len);
+      this.handleFrame(fin, opcode, payload);
+    }
+  }
+
+  private handleFrame(fin: boolean, opcode: number, payload: Buffer): void {
+    switch (opcode) {
+      case OP_TEXT:
+      case OP_BINARY:
+        if (fin) this.deliver(opcode, payload);
+        else {
+          this.fragmentOpcode = opcode;
+          this.fragments = [payload];
+        }
+        return;
+      case OP_CONTINUATION: {
+        this.fragments.push(payload);
+        const total = this.fragments.reduce((n, f) => n + f.length, 0);
+        if (total > MAX_MESSAGE_BYTES) return this.fail();
+        if (fin) {
+          const whole = Buffer.concat(this.fragments);
+          this.fragments = [];
+          this.deliver(this.fragmentOpcode, whole);
+        }
+        return;
+      }
+      case OP_PING:
+        this.writeFrame(OP_PONG, payload);
+        return;
+      case OP_PONG:
+        return; // lastSeen already updated in onData
+      case OP_CLOSE:
+        this.writeFrame(OP_CLOSE, payload.subarray(0, 2));
+        this.teardown(true);
+        return;
+      default:
+        this.fail();
+    }
+  }
+
+  private deliver(opcode: number, payload: Buffer): void {
+    if (opcode === OP_TEXT) this.opts.onMessage(this, payload.toString("utf8"));
+    // Binary messages are not part of our protocol — ignored.
+  }
+
+  // ---------- output ----------
+
+  private writeFrame(opcode: number, payload: Buffer): void {
+    const len = payload.length;
+    let header: Buffer;
+    if (len < 126) {
+      header = Buffer.from([0x80 | opcode, len]);
+    } else if (len < 65536) {
+      header = Buffer.alloc(4);
+      header[0] = 0x80 | opcode;
+      header[1] = 126;
+      header.writeUInt16BE(len, 2);
+    } else {
+      header = Buffer.alloc(10);
+      header[0] = 0x80 | opcode;
+      header[1] = 127;
+      header.writeUInt32BE(0, 2);
+      header.writeUInt32BE(len, 6);
+    }
+    // Server frames are never masked.
+    this.socket.write(Buffer.concat([header, payload]));
+  }
+
+  private heartbeat(): void {
+    if (Date.now() - this.lastSeen > IDLE_TIMEOUT_MS) {
+      this.teardown(); // phone went away without closing (WiFi lost, app killed)
+      return;
+    }
+    this.writeFrame(OP_PING, Buffer.alloc(0));
+  }
+
+  private fail(): void {
+    this.writeFrame(OP_CLOSE, Buffer.from([0x03, 0xea])); // 1002 = protocol error
+    this.teardown(true);
+  }
+
+  /** graceful: let a just-written close frame / HTTP reply reach the peer first. */
+  private teardown(graceful = false): void {
+    if (this.state === "closed") return;
+    const wasOpen = this.state === "open";
+    this.state = "closed";
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    if (graceful) this.socket.end();
+    else this.socket.destroy();
+    if (wasOpen) this.opts.onClose(this);
+  }
+}
+
+function parseHeaders(head: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const line of head.split("\r\n").slice(1)) {
+    const colon = line.indexOf(":");
+    if (colon > 0) headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+  }
+  return headers;
+}

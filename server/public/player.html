@@ -5,116 +5,107 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Player — Erkennst du den Song</title>
     <style>
-      body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 1rem; text-align: center; }
-      h1 { margin-bottom: 0.25rem; }
-      .status { color: #555; margin-bottom: 2rem; }
-      .status.connected { color: #0a7c2e; }
-      input { display: block; width: 100%; padding: 0.8rem; font-size: 1.1rem; margin-bottom: 1rem; box-sizing: border-box; border: 1px solid #ccc; border-radius: 0.5rem; }
-      #code { text-transform: uppercase; letter-spacing: 0.3rem; font-family: ui-monospace, monospace; }
-      #join { padding: 0.8rem; font-size: 1.1rem; font-weight: 600; background: #444; color: white; border: none; border-radius: 0.5rem; width: 100%; margin-bottom: 1.5rem; cursor: pointer; }
-      #join:disabled { background: #888; cursor: not-allowed; }
-      .round { font-size: 1.2rem; font-weight: 600; min-height: 1.5em; margin-bottom: 1rem; }
-      #buzz { width: 100%; padding: 3rem 1rem; font-size: 2rem; font-weight: 700; background: #d4145a; color: white; border: none; border-radius: 1rem; cursor: pointer; touch-action: manipulation; }
-      #buzz:active { background: #a30f44; }
-      #buzz:disabled { background: #888; cursor: not-allowed; }
-      .feedback { margin-top: 1.5rem; color: #0a7c2e; font-weight: 600; min-height: 1.5em; }
-      .error { color: #c41a1a; }
+      body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 2rem auto; padding: 0 1rem; }
+      .row { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+      input { flex: 1; padding: 0.6rem; font-size: 1rem; }
+      button { padding: 0.6rem 1rem; font-size: 1rem; font-weight: 600; border: none; border-radius: 0.5rem; color: white; background: #444; cursor: pointer; }
+      button:disabled { background: #bbb; cursor: not-allowed; }
+      #buzz { width: 100%; padding: 3rem; font-size: 2.5rem; background: #d4145a; border-radius: 1rem; margin: 1rem 0; }
+      .round { font-size: 1.2rem; font-weight: 600; text-align: center; min-height: 1.5rem; }
+      .error { color: #c41a1a; min-height: 1.2rem; text-align: center; }
+      ul { list-style: none; padding: 0; }
+      li { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0.8rem; margin: 0.3rem 0; background: #f7f7f7; border-radius: 0.25rem; }
+      li.mine { background: #fbd3e2; font-weight: 700; }
     </style>
   </head>
   <body>
     <h1>Player</h1>
-    <p class="status" id="status">connecting…</p>
-    <input id="name" type="text" placeholder="Dein Name" autocomplete="off" />
-    <input id="code" type="text" placeholder="Lobby-Code" autocomplete="off" maxlength="4" />
-    <button id="join" type="button" disabled>Beitreten</button>
+    <div class="row" id="join-row">
+      <input id="code" placeholder="CODE" maxlength="4" style="text-transform: uppercase" />
+      <input id="name" placeholder="Name" />
+      <button id="join">Beitreten</button>
+    </div>
+    <div class="row">
+      <input id="team-name" placeholder="Neues Team" />
+      <button id="create-team">Team gründen</button>
+    </div>
+    <ul id="teams"></ul>
     <p class="round" id="round"></p>
-    <button id="buzz" type="button" disabled>BUZZ</button>
-    <p class="feedback" id="feedback"></p>
+    <button id="buzz" disabled>BUZZ</button>
+    <p class="error" id="error"></p>
 
-    <script src="/socket.io/socket.io.js"></script>
+    <script src="/client.js"></script>
     <script>
-      const status = document.getElementById("status");
-      const nameInput = document.getElementById("name");
-      const codeInput = document.getElementById("code");
-      const join = document.getElementById("join");
-      const roundEl = document.getElementById("round");
-      const buzz = document.getElementById("buzz");
-      const feedback = document.getElementById("feedback");
-      const socket = io();
-      let round = null;
-      let deadline = null;
+      const $ = (id) => document.getElementById(id);
+      let state = null;
+      let receivedAt = 0;
+      const me = clientId();
 
-      function showFeedback(text, isError = false) {
-        feedback.textContent = text;
-        feedback.classList.toggle("error", isError);
+      const game = connectGame({
+        onClose() {
+          $("error").textContent = "Verbindung getrennt";
+        },
+        onMessage(msg) {
+          if (msg.t === "state") {
+            state = msg.state;
+            receivedAt = Date.now();
+            render();
+          } else if (msg.t === "result") {
+            const r = msg.result;
+            $("error").textContent = `${r.buzzer.name}: ${r.outcome}${r.points ? ` (+${r.points})` : ""}`;
+          } else if (msg.t === "closed") {
+            state = null;
+            $("error").textContent = msg.reason === "kicked" ? "Du wurdest entfernt" : "Lobby geschlossen";
+            render();
+          }
+        },
+      });
+
+      async function act(msg) {
+        const reply = await game.request(msg);
+        $("error").textContent = reply.ok ? "" : reply.error;
+        return reply;
       }
 
-      socket.on("connect", () => {
-        status.textContent = `connected (socket ${socket.id})`;
-        status.classList.add("connected");
-        join.disabled = false;
-      });
-      socket.on("disconnect", () => {
-        status.textContent = "disconnected";
-        status.classList.remove("connected");
-        join.disabled = true;
-        round = null;
-        render();
-      });
-
-      join.addEventListener("click", () => {
-        const name = nameInput.value.trim() || "anonymous";
-        socket.emit("lobby:join", { code: codeInput.value, name }, (reply) => {
-          if (!reply.ok) {
-            showFeedback(reply.error, true);
-            return;
-          }
-          showFeedback(`Lobby ${reply.data.code} beigetreten`);
-        });
-      });
-
-      socket.on("lobby:state", (state) => {
-        round = state.round;
-        deadline = round.answerRemainingMs === null ? null : Date.now() + round.answerRemainingMs;
-        render();
-      });
-
-      socket.on("lobby:closed", () => {
-        round = null;
-        render();
-        showFeedback("Lobby wurde vom Host geschlossen", true);
-      });
-
-      socket.on("round:result", (result) => {
-        const who = result.player.socketId === socket.id ? "Du" : result.player.name;
-        const text = { correct: "richtig!", wrong: "falsch", timeout: "Zeit abgelaufen" }[result.outcome];
-        showFeedback(`${who}: ${text}`, result.outcome !== "correct");
-      });
+      $("join").onclick = () =>
+        act({ t: "lobby:join", code: $("code").value, name: $("name").value, clientId: me });
+      $("create-team").onclick = () => act({ t: "team:create", name: $("team-name").value });
+      $("buzz").onclick = () => act({ t: "buzz" });
 
       function render() {
-        const locked = round?.lockedOut.includes(socket.id);
-        buzz.disabled = !round || round.phase !== "open" || locked;
-        if (!round) {
-          roundEl.textContent = "";
-        } else if (round.phase === "idle") {
-          roundEl.textContent = "Warte auf die erste Runde …";
-        } else if (round.phase === "open") {
-          roundEl.textContent = locked ? "Du bist für diese Runde gesperrt" : "Buzzer offen!";
-        } else if (round.phase === "answering") {
-          const s = Math.ceil(Math.max(0, deadline - Date.now()) / 1000);
-          const who = round.buzzer.socketId === socket.id ? "Du bist dran" : `${round.buzzer.name} antwortet`;
-          roundEl.textContent = `${who} … ${s}s`;
-        } else {
-          roundEl.textContent = "Runde vorbei";
+        const ul = $("teams");
+        ul.innerHTML = "";
+        if (!state) {
+          $("buzz").disabled = true;
+          $("round").textContent = "";
+          return;
         }
+        const mine = state.players.find((p) => p.id === me);
+        for (const team of state.teams) {
+          const li = document.createElement("li");
+          const members = state.players.filter((p) => p.teamId === team.id).map((p) => p.name);
+          li.textContent = `${team.name} (${team.score}) — ${members.join(", ")}`;
+          if (mine?.teamId === team.id) li.classList.add("mine");
+          else {
+            const btn = document.createElement("button");
+            btn.textContent = "beitreten";
+            btn.onclick = () => act({ t: "team:join", teamId: team.id });
+            li.append(btn);
+          }
+          ul.append(li);
+        }
+        const r = state.round;
+        const locked = mine?.teamId && r.lockedTeams.includes(mine.teamId);
+        $("buzz").disabled = state.phase !== "playing" || r.phase !== "open" || !mine?.teamId || locked;
+        let text = "";
+        if (state.phase === "lobby") text = "Warte auf Spielstart …";
+        else if (state.phase === "finished") text = "Spiel beendet";
+        else if (r.phase === "open") text = locked ? "Dein Team ist gesperrt" : "Buzzer offen!";
+        else if (r.phase === "answering") text = `${r.buzzer.name} antwortet … ${remainingSeconds(r, receivedAt)}s`;
+        else if (r.phase === "resolved") text = r.song ? `${r.song.title} — ${r.song.artist}` : "Runde vorbei";
+        $("round").textContent = text;
       }
       setInterval(render, 250);
-
-      buzz.addEventListener("click", () => {
-        socket.emit("lobby:buzz", (reply) => {
-          if (!reply.ok) showFeedback(reply.error, true);
-        });
-      });
     </script>
   </body>
 </html>

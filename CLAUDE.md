@@ -30,11 +30,12 @@ Phase 1 fokussiert auf Android, iOS folgt später (benötigt Mac und Apple Devel
 
 ### Backend (Server)
 
-**Node.js + TypeScript + Socket.IO**.
+**TypeScript-Spiel-Engine + schlichtes WebSocket-Protokoll (JSON pro Frame).**
 
-- Gleiche Sprache wie Frontend → ein Sprachwechsel weniger.
-- Socket.IO ist Standard für Echtzeit-Kommunikation per WebSocket.
-- Läuft als lokaler Server **auf dem Host-Gerät** (siehe Konnektivität unten).
+- Die Engine (`app/src/engine/`) ist transportunabhängig und läuft **eingebettet auf dem Host-Handy**: TCP-Server via `react-native-tcp-socket` + eigener minimaler WebSocket-Server (`app/src/net/wsServer.ts`, RFC 6455).
+- Warum kein Socket.IO mehr: Auf dem Handy gibt es kein Node.js, Socket.IO-Server läuft dort nicht. WebSocket-*Clients* haben dagegen alle Handys/Browser eingebaut, und ein WebSocket-Server ist auf rohem TCP gut 250 Zeilen.
+- `server/` ist ein Node.js-Dev-Server (`ws`-Library), der dieselbe Engine importiert — für Entwicklung, Browser-Testseiten und Expo Go.
+- Protokoll: `{t: "<typ>", rid?, ...}`; Requests mit `rid` bekommen `{t:"ack", rid, ok, data|error}` (Request/Response wie früher Socket.IO-Acks). Definiert in `app/src/engine/protocol.ts`.
 
 ### IDE
 
@@ -52,7 +53,7 @@ Phase 1 fokussiert auf Android, iOS folgt später (benötigt Mac und Apple Devel
 
 Alle Geräte (Host + Spieler) sind im gleichen WLAN. Der Host startet beim Erstellen einer Lobby einen lokalen Server-Prozess auf seinem Handy. Spieler verbinden sich per QR-Code oder Code direkt mit der lokalen IP des Hosts.
 
-**Discovery:** mDNS/Bonjour (Service-Typ `_erkennstdudensong._tcp`) für Auto-Discovery im lokalen Netz. QR-Code mit `lobby://<host-ip>:<port>/<lobby-code>` als primärer Beitrittsweg.
+**Discovery:** mDNS/Bonjour (Service-Typ `_erkennstdudensong._tcp`, ein Service pro Lobby, Code im TXT-Record) für Auto-Discovery im lokalen Netz (`react-native-zeroconf`; Dev-Server via `bonjour-service`). QR-Code mit `erkennstdudensong://join?host=<ip>&port=<port>&code=<code>` als primärer Beitrittsweg — App-URL-Schema, daher öffnet auch die normale Handykamera direkt die App. Das alte Format `lobby://<ip>:<port>/<code>` wird beim Scannen weiterhin akzeptiert.
 
 **Begründung dieser Wahl:**
 - Latenz im lokalen WLAN: 3–15 ms typisch — für Buzzer-Logik mehr als ausreichend.
@@ -83,70 +84,83 @@ Falls später eine gemeinsame Zeitbasis gebraucht wird (z.B. für synchrone Anim
 
 ## Spotify-Integration
 
-**Status:** Phase 3 (nach Grundprototyp).
+**Status:** ✅ Implementiert (`app/src/spotify/`, `app/src/host/Music.tsx`), auf echtem Gerät noch zu testen.
 
 **Wichtige Einschränkungen (Stand 2026):**
 - Spotify-API erfordert für Playback-Endpunkte ein **Premium-Konto**. In unserem Konzept reicht es, dass *der Host* Premium hat — die Spieler buzzern nur und brauchen kein Premium.
 - Im Februar 2026 hat Spotify Developer Mode auf 5 Test-User pro App reduziert; Extended Quota erfordert eine registrierte Firma mit 250.000 MAU. Dieses Projekt bleibt damit realistisch ein Hobby-Projekt für Freundeskreis, kein App-Store-Release.
 - Einige Endpunkte (Top-Artist-Tracks, neue Releases, Bulk-Metadaten) wurden entfernt.
 
-**Implementierung:** Web Playback SDK auf dem Host-Gerät; Host autorisiert sich per OAuth gegen Spotify, App steuert Wiedergabe und holt Metadaten (Titel, Interpret, Cover) für Anzeige und Bewertung.
+**Implementierung:** Das Web Playback SDK läuft nur im Browser, nicht in React Native. Stattdessen steuert die App per **Web API + Spotify Connect** die Spotify-App auf dem Host-Handy (`PUT /me/player/play|pause`). Login per OAuth Authorization Code + **PKCE** (`expo-auth-session`, kein Client-Secret in der App); Tokens in `expo-secure-store`. Client-ID trägt jeder Host selbst in den Einstellungen ein (eigene Spotify-App, max. 5 User).
+- Song-Quellen: eigene/kollaborative Playlists (`/playlists/{id}/items`), Lieblingssongs (`/me/tracks`), Suche mit Filtern (`year:1980-1989`, `genre:…`; max. 10 pro Seite → mehrere Seiten). Gefolgte fremde Playlists liefern seit Feb 2026 keine Inhalte mehr.
+- Ablauf: Musik startet (zufälliger Startpunkt oder Anfang), dann `round:start` mit Songinfo. Server hält die Songinfo geheim, bis die Runde `resolved` ist. Beim Buzz pausiert die Musik automatisch, bei „falsch“ läuft sie weiter.
 
-**Fallback (offen):** Lokale MP3-Dateien oder YouTube-IDs als Song-Quelle, falls Spotify-Restriktionen zu einschränkend werden.
+**Fallback:** Ohne Spotify spielt der Host Musik aus beliebiger Quelle und startet Runden per Knopf (ohne Songinfo).
 
 ## Repo-Struktur
 
 Monorepo. **`server/` ist npm-Workspace, `app/` ist eigenständig** (eigene `node_modules`, eigenes Lockfile). Grund: Expo's Metro-Bundler kommt mit npm-Workspaces nicht out-of-the-box klar; der Aufwand für `metro.config.js`-Anpassungen lohnt sich für ein Solo-Projekt nicht.
 
+Die Spiel-Engine liegt in `app/src/engine/`, weil sie in Produktion im Host-Handy läuft. `server/` importiert sie per relativem Pfad (`../../app/src/engine/game`) und führt TypeScript direkt mit `tsx` aus (kein Build). `app/src/engine/` und `app/src/net/` haben je eine `package.json` mit `"type": "module"`, damit Node/tsx die Dateien als ESM lädt — Metro ignoriert das.
+
 ```
 erkennst-du-den-song/
-├── CLAUDE.md           ← diese Datei
+├── CLAUDE.md
 ├── README.md
-├── package.json        ← Workspaces: ["server"]
-├── server/             ← Node.js + Socket.IO Backend (npm-Workspace)
-│   ├── src/
-│   │   ├── index.ts    ← HTTP + Socket.IO + statische Test-Pages
-│   │   ├── lobby.ts    ← Lobby-Verwaltung (Codes, Spieler), in-memory
-│   │   ├── round.ts    ← Runden-Zustandsautomat (Buzzer-Sperre), pur, ohne Sockets
-│   │   └── types.ts
-│   ├── public/         ← host.html, player.html (Browser-Testclient)
-│   ├── package.json
-│   └── tsconfig.json
-└── app/                ← React Native + Expo Frontend (standalone)
-    ├── App.tsx         ← Provider + React Navigation (Native Stack)
-    ├── src/
-    │   ├── GameConnection.tsx ← Context: Socket + Lobby-Mitgliedschaft (überlebt Screen-Wechsel)
-    │   ├── screens/    ← JoinScreen, BuzzerScreen
-    │   ├── storage.ts  ← AsyncStorage-Helper für Server-URL + Name
-    │   ├── types.ts    ← Kopie der Event-Typen aus server/src/types.ts (synchron halten!)
-    │   └── useCountdown.ts
-    ├── app.json
-    ├── package.json
-    └── tsconfig.json
+├── package.json          ← Workspaces: ["server"]; dev/start/test/typecheck
+├── server/               ← Node-Dev-Server (npm-Workspace)
+│   ├── src/index.ts      ← express (statische Testseiten) + ws + Engine + bonjour-service
+│   ├── public/           ← host.html, player.html, client.js (Browser-Testclient)
+│   └── test/             ← node:test — Engine, WebSocket-Server, End-to-End-Host-Stack
+└── app/                  ← React Native + Expo (standalone)
+    ├── App.tsx           ← Fonts, Provider, state-getriebene Navigation
+    ├── app.json / eas.json
+    ├── assets/sounds/    ← generiert von scripts/generate-sounds.mjs
+    └── src/
+        ├── engine/       ← protocol.ts (Wire-Protokoll), game.ts (GameServer), round.ts (pure Runden-Logik)
+        ├── net/          ← wsServer.ts (WebSocket auf rohem TCP), GameClient.ts (Client mit Acks + Reconnect)
+        ├── host/         ← HostServer.ts (eingebetteter Server + mDNS-Publish), Music.tsx (Spotify-Steuerung)
+        ├── spotify/      ← auth.ts (PKCE), api.ts (Web API)
+        ├── screens/      ← Home, Join, Scan, PlayerLobby, Buzzer, HostLobby, HostGame, MusicSource, Results, History, Settings
+        ├── GameConnection.tsx ← Context: Verbindung, Rolle (Host/Spieler), Lobby-State, Events
+        ├── discovery.ts  ← mDNS-Lobby-Browser
+        ├── history.ts    ← Spielverlauf-Cache (AsyncStorage)
+        ├── native.ts     ← Erkennung Expo Go / verfügbare Native-Module, lazy require
+        ├── theme.ts, ui.tsx, effects.tsx ← Design-System, Bausteine, Animationen (Konfetti, Buzzer)
+        └── sound.ts, storage.ts, links.ts, useCountdown.ts
 ```
 
-GitHub-Repo: <https://github.com/LeifKa/Erkennst_du_den_Song-App>. Branch `main`. Server läuft im Dev-Modus auf dem Entwicklungs-PC; in Produktion wird er als Bundle in die Host-App eingebettet (Phase 4).
+GitHub-Repo: <https://github.com/LeifKa/Erkennst_du_den_Song-App>. Branch `main`.
+
+## Spielregeln im Code
+
+- **Teams:** Spieler gründen Teams selbst oder treten bei (max. Teamgröße = Host-Einstellung, max. 8 Teams). Teamwechsel nur vor Spielbeginn; Nachzügler ohne Team dürfen während des Spiels eins wählen. Leere Teams verschwinden nur in der Lobby-Phase.
+- **Phasen:** Spiel `lobby → playing → finished`; Runde `idle → open → answering → resolved`. Erster Buzz sperrt alle anderen (Event-Loop = Empfangsreihenfolge, kein Lock nötig). Falsch/Timeout → **ganzes Team** für die Runde gesperrt; sind alle aktiven Teams gesperrt → `resolved`.
+- **Einstellungen:** Teamgröße, Rundenzahl, Antwortzeit, Bewertungsmodus (`either`: Titel oder Interpret = 1 P., `both`: beides nötig = 1 P., `split`: je Teil 1 P.).
+- **Identität ohne Account:** Pro Installation eine zufällige `clientId` (AsyncStorage). Reconnect mit derselben ID → gleicher Spieler, gleiches Team. Host-Verbindungsabbruch: 60 s Gnadenfrist, dann wird die Lobby geschlossen.
+- **Spielverlauf:** Jedes Gerät speichert beendete (und abgebrochene, mit ≥1 Runde) Spiele lokal: Teams, Punkte, Songs. Max. 50 Einträge.
 
 ## Roadmap
 
-1. **Phase 1 — Backend-Prototyp:** ✅ Erledigt. Server (Node.js + Socket.IO + TypeScript) + Browser-Testclient (`server/public/host.html`, `player.html`) für End-to-End-Buzzer-Tests. Lobby-Codes, Teams und Punktezählung sind noch Stubs.
-2. **Phase 2 — Mobile App (Android):** 🚧 In Arbeit. React Native + Expo.
-   - **2a:** ✅ Expo-Scaffold (`app/`, blank-typescript) + Buzzer-Screen (persistierte Server-URL + Name + BUZZ-Button), End-to-End mit Phase-1-Server.
-   - **2b:** ✅ Lobby-Codes server-seitig (4 Zeichen, ohne 0/O/1/I/L; Socket.IO-Room pro Lobby); Join-Screen mit Code vor Buzzer-Screen; React Navigation, Screen-Auswahl state-getrieben (`lobby ? Buzzer : Join`). Host-Rolle läuft vorerst nur über `host.html`.
-     - Protokoll: `lobby:create` (ack → code), `lobby:join {code,name}` (ack → LobbyState), `lobby:leave`, `lobby:buzz`; Server sendet `lobby:state`, `lobby:buzz:accepted`, `lobby:closed` (Host weg → Lobby gelöscht).
-   - **Buzzer-Sperre:** ✅ Runden-Phasen `idle → open → answering → resolved`. Erster Buzz sperrt alle anderen (Node-Event-Loop verarbeitet Pakete strikt nacheinander in Empfangsreihenfolge → kein Lock nötig). Antwortzeit 10 s (`ANSWER_TIME_MS`, später Host-Einstellung), Ablauf zählt als falsch. Falsch → Spieler für die Runde gesperrt, Buzzer wieder offen; sind alle gesperrt → `resolved`. Host-Events: `round:start`, `round:judge {correct}`; Server sendet `round:result` + Rundenzustand in `lobby:state`. Restzeit wird relativ (`answerRemainingMs`) gesendet, da Uhren nicht synchron. Sperre gilt vorerst **pro Spieler**, mit 2c pro Team.
-   - **2c:** Team-Management (Beitritt zu Team, Anzeige aller Teams).
-   - **2d:** mDNS-Discovery (`_erkennstdudensong._tcp`) + QR-Code-Beitritt (ersetzt manuelle URL-Eingabe). Vermutlich nicht in Expo Go enthalten → Wechsel auf Expo Development Build.
-3. **Phase 3 — Spotify-Integration:** OAuth-Flow für Host, Playback-Steuerung, Metadaten-Anzeige.
-4. **Phase 4 — Server-Embedding & iOS:** Server in App embedden, iOS-Build, Polish (Animationen, Sounds).
-5. **Phase 5 (optional):** Wi-Fi Aware oder Nearby Connections für Internet-unabhängiges Setup; SNTP-Sync für synchrone Animationen.
+1. **Phase 1 — Backend-Prototyp:** ✅ Erledigt.
+2. **Phase 2 — Mobile App (Android):** ✅ Code fertig.
+   - **2a/2b:** ✅ Expo-App, Lobby-Codes, Join-Screen, Navigation.
+   - **Buzzer-Sperre:** ✅ (jetzt pro Team).
+   - **2c:** ✅ Team-Management, Host-Einstellungen, Punkte, Spielende mit Siegerehrung.
+   - **2d:** ✅ mDNS-Discovery + QR-Code (Anzeige beim Host, Scanner per `expo-camera`, Deep Link). Braucht Development Build.
+3. **Phase 3 — Spotify-Integration:** ✅ Code fertig (siehe oben). Auf echtem Gerät zu verifizieren.
+4. **Phase 4 — Server-Embedding & iOS:** ✅ Server eingebettet (Host-Handy). ✅ Polish: verspieltes Design (Fredoka, Candy-Farben, „3D“-Kanten), Konfetti, Buzzer-Animation, Sounds, Haptik. ⏳ iOS: Konfiguration vorhanden (Bonjour/Local-Network/Kamera in `app.json`), Build braucht Apple Developer Account (EAS Build in der Cloud geht ohne Mac).
+5. **Phase 5 (optional):** Wi-Fi Aware oder Nearby Connections; SNTP-Sync für synchrone Animationen.
+
+**Offene Risiken / auf Gerät testen:** `react-native-tcp-socket` ist laut React Native Directory nicht für die New Architecture getestet (läuft über den Interop-Layer). Falls Hosten auf dem Handy crasht: in `app.json` `"newArchEnabled": false` setzen und neu bauen (SDK 54 unterstützt das noch).
 
 ## Entwicklungs-Setup
 
-- Node.js LTS (v22+).
+- Node.js LTS (v22+). Auf diesem PC liegt Node nicht im PATH der Shell — `C:\Program Files\nodejs` voranstellen.
 - WebStorm via JetBrains Student Pack.
-- Expo Go App auf Test-Handy (Android) für Live-Testing — aus Play Store installieren.
-- Backend starten: `npm run dev` aus Repo-Root. App-Dev-Server: `cd app && npx expo start`. Beide auf demselben WLAN wie das Test-Handy.
+- Tests: `npm test` (Root). Typecheck: `npm run typecheck`.
+- Dev-Server: `npm run dev` aus Repo-Root. App: `cd app && npx expo start`.
+- Expo Go reicht für Spieler-Flow und Hosten über den Dev-Server. Für Hosten auf dem Handy, mDNS und Spotify-Login: Development Build (`cd app && npm run build:dev`, EAS Cloud-Build — lokal ist kein Android SDK installiert).
 - **Hinweis:** Globales `expo-cli` ist seit 2023 deprecated. Stattdessen `npx create-expo-app` zum Scaffolden und `npx expo …` für projektinterne Befehle.
 
 ## Hintergrundinfo zu Leif

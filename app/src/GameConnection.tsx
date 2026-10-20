@@ -1,22 +1,42 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { io, Socket } from "socket.io-client";
-import type { AckReply, JoinPayload, LobbyClosedEvent, LobbyState } from "./types";
+import { DEFAULT_PORT, type ClientMessage, type LobbyState, type ServerMessage } from "./engine/protocol";
+import { startEmbeddedServer, stopEmbeddedServer } from "./host/HostServer";
+import { recordSession } from "./history";
+import { canHostOnDevice } from "./native";
+import { GameClient, toWsUrl, type ClientStatus } from "./net/GameClient";
+import { loadClientId, loadServerAddress } from "./storage";
 
-// Owns the one Socket.IO connection of the app and the lobby membership.
-// Lives in a React Context above the navigator, so the connection survives
-// screen changes — a socket owned by a screen would die with that screen.
+// Owns the app's one server connection and the lobby membership, as host or
+// player. Lives in a React Context above the navigator, so the connection
+// survives screen changes — a socket owned by a screen would die with it.
 
-export type ConnectionState = "idle" | "connecting" | "connected" | "disconnected" | "error";
+export type Role = "host" | "player";
+
+export interface HostInfo {
+  /** Address players use to reach the server (QR code); null if unknown. */
+  ip: string | null;
+  port: number;
+  /** true: server runs inside this app. false: PC dev server. */
+  embedded: boolean;
+}
 
 interface GameConnection {
-  socket: Socket | null;
-  state: ConnectionState;
+  status: ClientStatus | "idle";
   lobby: LobbyState | null;
+  role: Role | null;
+  myId: string;
+  hostInfo: HostInfo | null;
   /** Why the last lobby ended without us leaving it; null otherwise. */
   closedReason: string | null;
-  /** Connects to `url` (if not already) and joins lobby `code`. Throws with a user-facing message. */
-  join(url: string, code: string, name: string): Promise<void>;
+  /** Starts hosting: embedded server if available, else the dev server from settings. */
+  host(): Promise<void>;
+  /** Joins lobby `code` on the server at `address` ("ip:port"). Throws with a user-facing message. */
+  join(address: string, code: string, name: string): Promise<void>;
   leave(): void;
+  /** Sends a request; throws with the server's error text. */
+  request<T extends ClientMessage["t"]>(msg: Extract<ClientMessage, { t: T }>): Promise<unknown>;
+  /** Listen to one-off events ("buzzed", "result"). Returns the unsubscribe function. */
+  subscribe(listener: (msg: ServerMessage) => void): () => void;
 }
 
 const Context = createContext<GameConnection | null>(null);
@@ -27,101 +47,179 @@ export function useGameConnection(): GameConnection {
   return ctx;
 }
 
+/** Subscribes `handler` to game events for the lifetime of the calling component. */
+export function useGameEvents(handler: (msg: ServerMessage) => void): void {
+  const { subscribe } = useGameConnection();
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => subscribe((msg) => ref.current(msg)), [subscribe]);
+}
+
+interface Membership {
+  code: string;
+  name: string;
+}
+
 export function GameConnectionProvider({ children }: { children: ReactNode }) {
-  const [socket, setSocket] = useState<Socket | null>(null);
-  const [state, setState] = useState<ConnectionState>("idle");
+  const [status, setStatus] = useState<GameConnection["status"]>("idle");
   const [lobby, setLobby] = useState<LobbyState | null>(null);
+  const [role, setRole] = useState<Role | null>(null);
+  const [myId, setMyId] = useState("");
+  const [hostInfo, setHostInfo] = useState<HostInfo | null>(null);
   const [closedReason, setClosedReason] = useState<string | null>(null);
-  const urlRef = useRef<string | null>(null);
+
+  const clientRef = useRef<GameClient | null>(null);
   // Remembered so we can re-join after an automatic reconnect: the server
-  // drops us from the lobby on disconnect, and we come back with a new socket id.
-  const membershipRef = useRef<JoinPayload | null>(null);
+  // only knows connections, and a reconnect is a new one.
+  const membershipRef = useRef<Membership | null>(null);
+  const lobbyRef = useRef<LobbyState | null>(null);
+  const roleRef = useRef<Role | null>(null);
+  const listenersRef = useRef(new Set<(msg: ServerMessage) => void>());
+  const myIdRef = useRef(""); // for callbacks created before the id loaded
 
-  useEffect(() => () => void socket?.disconnect(), [socket]);
-
-  function openSocket(url: string): Socket {
-    const s = io(url, { transports: ["websocket"], reconnectionAttempts: 3, timeout: 5000 });
-    s.on("connect", () => {
-      setState("connected");
-      const membership = membershipRef.current;
-      if (membership) {
-        s.emit("lobby:join", membership, (reply: AckReply<LobbyState>) => {
-          if (reply.ok) setLobby(reply.data);
-          else endLobby(reply.error);
-        });
-      }
+  useEffect(() => {
+    loadClientId().then((id) => {
+      myIdRef.current = id;
+      setMyId(id);
     });
-    s.on("disconnect", () => setState("disconnected"));
-    s.on("connect_error", () => setState("error"));
-    s.io.on("reconnect_failed", () => endLobby("Verbindung zum Server verloren"));
-    s.on("lobby:state", (next: LobbyState) => setLobby(next));
-    s.on("lobby:closed", (_event: LobbyClosedEvent) => endLobby("Der Host hat die Lobby geschlossen"));
-    return s;
+  }, []);
+
+  // A finished game goes into the local session history right away.
+  useEffect(() => {
+    if (lobby?.phase === "finished" && roleRef.current) recordSession(lobby, roleRef.current, myIdRef.current);
+  }, [lobby?.phase, lobby?.gameId]);
+
+  function setLobbyState(next: LobbyState | null) {
+    lobbyRef.current = next;
+    setLobby(next);
   }
 
+  function newClient(url: string): GameClient {
+    const client = new GameClient(url, {
+      onStatus: setStatus,
+      onMessage(msg) {
+        if (msg.t === "state") setLobbyState(msg.state);
+        else if (msg.t === "closed") {
+          endLobby(msg.reason === "kicked" ? "Der Host hat dich aus der Lobby entfernt" : "Der Host hat die Lobby geschlossen");
+        } else for (const l of listenersRef.current) l(msg);
+      },
+      onReconnected() {
+        const m = membershipRef.current;
+        if (!m) return;
+        loadClientId().then((clientId) =>
+          client
+            .request({ t: "lobby:join", code: m.code, name: m.name, clientId })
+            .then((state) => setLobbyState(state))
+            .catch((e: Error) => endLobby(e.message)),
+        );
+      },
+      onLost() {
+        endLobby("Verbindung zum Server verloren");
+      },
+    });
+    return client;
+  }
+
+  /** Resets everything; `reason` is shown on the start screen. */
   function endLobby(reason: string | null) {
+    const last = lobbyRef.current;
+    if (last && last.phase === "playing" && roleRef.current) recordSession(last, roleRef.current, myIdRef.current);
     membershipRef.current = null;
-    setLobby(null);
+    clientRef.current?.close();
+    clientRef.current = null;
+    if (roleRef.current === "host") stopEmbeddedServer();
+    roleRef.current = null;
+    setRole(null);
+    setHostInfo(null);
+    setLobbyState(null);
+    setStatus("idle");
     setClosedReason(reason);
   }
 
-  async function join(url: string, code: string, name: string): Promise<void> {
+  async function connect(url: string): Promise<GameClient> {
+    clientRef.current?.close();
+    const client = newClient(url);
+    clientRef.current = client;
+    await client.connect();
+    return client;
+  }
+
+  async function host(): Promise<void> {
     setClosedReason(null);
-    let s = socket;
-    if (!s || urlRef.current !== url) {
-      s?.disconnect();
-      setState("connecting");
-      s = openSocket(url);
-      urlRef.current = url;
-      setSocket(s);
+    const clientId = await loadClientId();
+    let url: string;
+    let info: HostInfo;
+    if (canHostOnDevice) {
+      const server = await startEmbeddedServer();
+      url = `ws://127.0.0.1:${server.port}`;
+      info = { ip: server.ip, port: server.port, embedded: true };
+    } else {
+      const address = await loadServerAddress();
+      if (!address) {
+        throw new Error(
+          "Hosten auf dem Handy braucht den Development Build. In Expo Go: Dev-Server-Adresse in den Einstellungen eintragen.",
+        );
+      }
+      url = toWsUrl(address, DEFAULT_PORT);
+      const [ip, port] = url.replace("ws://", "").split(":");
+      info = { ip, port: Number(port), embedded: false };
     }
 
     try {
-      await waitForConnect(s);
-    } catch {
-      s.disconnect();
-      setSocket(null);
-      urlRef.current = null;
-      setState("error");
-      throw new Error(`Server nicht erreichbar (${url})`);
+      const client = await connect(url);
+      // Role first: the lobby state arrives before the ack and decides which screens show.
+      roleRef.current = "host";
+      setRole("host");
+      const { code } = await client.request({ t: "lobby:create", clientId });
+      membershipRef.current = { code, name: "" };
+      setHostInfo(info);
+    } catch (e) {
+      endLobby(null);
+      if (info.embedded) stopEmbeddedServer(); // endLobby only does this once the role is set
+      throw e;
     }
+  }
 
-    const payload: JoinPayload = { code, name };
-    let reply: AckReply<LobbyState>;
+  async function join(address: string, code: string, name: string): Promise<void> {
+    setClosedReason(null);
+    const clientId = await loadClientId();
+    const url = toWsUrl(address, DEFAULT_PORT);
     try {
-      reply = await s.timeout(5000).emitWithAck("lobby:join", payload);
-    } catch {
-      throw new Error("Server antwortet nicht");
+      const client = await connect(url);
+      roleRef.current = "player";
+      const state = await client.request({ t: "lobby:join", code, name, clientId });
+      membershipRef.current = { code: state.code, name };
+      setRole("player");
+      setLobbyState(state);
+    } catch (e) {
+      endLobby(null);
+      throw e;
     }
-    if (!reply.ok) throw new Error(reply.error);
-    membershipRef.current = payload;
-    setLobby(reply.data);
   }
 
   function leave() {
-    socket?.emit("lobby:leave");
+    clientRef.current?.send({ t: "lobby:leave" });
     endLobby(null);
   }
 
+  async function request<T extends ClientMessage["t"]>(msg: Extract<ClientMessage, { t: T }>): Promise<unknown> {
+    const client = clientRef.current;
+    if (!client) throw new Error("Keine Verbindung zum Server");
+    return client.request<T>(msg);
+  }
+
+  const subscribe = useRef((listener: (msg: ServerMessage) => void) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }).current;
+
   return (
-    <Context.Provider value={{ socket, state, lobby, closedReason, join, leave }}>
+    <Context.Provider
+      value={{ status, lobby, role, myId, hostInfo, closedReason, host, join, leave, request, subscribe }}
+    >
       {children}
     </Context.Provider>
   );
-}
-
-function waitForConnect(s: Socket): Promise<void> {
-  if (s.connected) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const onConnect = () => {
-      s.off("connect_error", onError);
-      resolve();
-    };
-    const onError = (err: Error) => {
-      s.off("connect", onConnect);
-      reject(err);
-    };
-    s.once("connect", onConnect);
-    s.once("connect_error", onError);
-  });
 }

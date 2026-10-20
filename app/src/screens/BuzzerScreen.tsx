@@ -1,27 +1,32 @@
 import { useEffect, useRef, useState } from "react";
-import { BackHandler, Pressable, StyleSheet, Text, Vibration, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { useGameConnection } from "../GameConnection";
-import type { AckReply, RoundResultEvent, RoundState } from "../types";
+import { BackHandler, Dimensions, StyleSheet, Text, View } from "react-native";
+import { BuzzerButton, Confetti, PopIn, Shake, type BuzzerLook } from "../effects";
+import type { LobbyState, Outcome } from "../engine/protocol";
+import { useGameConnection, useGameEvents } from "../GameConnection";
+import { buzzHaptic, errorHaptic, playSfx, successHaptic } from "../sound";
+import { colors, fonts, space, teamColor } from "../theme";
 import { useCountdown } from "../useCountdown";
+import { Button, Row, Screen, TeamDot } from "../ui";
+import { ConnectionBanner, RoundCounter, Scoreboard, SongCard } from "./parts";
 
-const OUTCOME_TEXT: Record<RoundResultEvent["outcome"], string> = {
-  correct: "richtig!",
-  wrong: "falsch",
-  timeout: "Zeit abgelaufen",
+// Leaves room for status, reveal card and scoreboard on small phones.
+const BUZZER_SIZE = Math.min(260, Math.round(Dimensions.get("window").height * 0.32));
+
+const OUTCOME_TEXT: Record<Outcome, string> = {
+  correct: "richtig! 🎉",
+  wrong: "leider falsch",
+  timeout: "Zeit abgelaufen ⏰",
 };
 
 export function BuzzerScreen() {
-  const { socket, state, lobby, leave } = useGameConnection();
-  const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
+  const { lobby, myId, status, request, leave } = useGameConnection();
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [confetti, setConfetti] = useState(0);
+  const [shake, setShake] = useState(0);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const connected = state === "connected";
-  const round = lobby?.round;
-  const countdown = useCountdown(round?.answerRemainingMs ?? null);
-  const myId = socket?.id;
+  const countdown = useCountdown(lobby?.round.answerRemainingMs ?? null);
 
-  // The buzzer is the only screen on the stack while in a lobby, so Android's
-  // back button would close the app. Treat it as "leave lobby" instead.
+  // Only this screen on the stack: Android back = leave the lobby.
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       leave();
@@ -30,150 +35,135 @@ export function BuzzerScreen() {
     return () => sub.remove();
   }, [leave]);
 
-  useEffect(() => {
-    if (!socket) return;
-    const onResult = (result: RoundResultEvent) => {
-      const who = result.player.socketId === socket.id ? "Du" : result.player.name;
-      showFeedback(`${who}: ${OUTCOME_TEXT[result.outcome]}`, result.outcome !== "correct");
-    };
-    socket.on("round:result", onResult);
-    return () => {
-      socket.off("round:result", onResult);
-    };
-  }, [socket]);
+  useGameEvents((msg) => {
+    if (msg.t !== "result") return;
+    const { buzzer, outcome, points } = msg.result;
+    const who = buzzer.playerId === myId ? "Du" : buzzer.name;
+    showFeedback(`${who}: ${OUTCOME_TEXT[outcome]}${points > 1 ? ` (+${points})` : ""}`);
+    if (outcome === "correct") {
+      playSfx("correct");
+      successHaptic();
+      setConfetti((c) => c + 1);
+    } else {
+      playSfx("wrong");
+      if (buzzer.playerId === myId) errorHaptic();
+      setShake((s) => s + 1);
+    }
+  });
 
-  function showFeedback(text: string, error = false) {
-    setFeedback({ text, error });
+  function showFeedback(text: string) {
+    setFeedback(text);
     if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
-    feedbackTimer.current = setTimeout(() => setFeedback(null), 2500);
+    feedbackTimer.current = setTimeout(() => setFeedback(null), 3000);
   }
 
   function onBuzz() {
-    if (!socket || !connected) return;
-    socket.emit("lobby:buzz", (reply: AckReply<null>) => {
-      if (reply.ok) Vibration.vibrate(150);
-      else showFeedback(reply.error, true);
-    });
+    // Haptic immediately — feels instant even before the server answers.
+    buzzHaptic();
+    request({ t: "buzz" })
+      .then(() => playSfx("buzz"))
+      .catch((e: Error) => showFeedback(e.message));
   }
 
-  if (!lobby || !round) return null; // navigator is about to swap back to JoinScreen
+  if (!lobby) return null;
+  const { round } = lobby;
+  const me = lobby.players.find((p) => p.id === myId);
+  const myTeam = lobby.teams.find((t) => t.id === me?.teamId);
+  const lockedOut = !!myTeam && round.lockedTeams.includes(myTeam.id);
+  const iAmAnswering = round.phase === "answering" && round.buzzer?.playerId === myId;
+  const teamAnswering = round.phase === "answering" && round.buzzer?.teamId === myTeam?.id;
 
-  const lockedOut = myId !== undefined && round.lockedOut.includes(myId);
-  const canBuzz = connected && round.phase === "open" && !lockedOut;
-  const iAmAnswering = round.phase === "answering" && round.buzzer?.socketId === myId;
+  let look: BuzzerLook = "disabled";
+  let label = "BUZZ";
+  let sublabel: string | undefined;
+  if (status === "open" && round.phase === "open" && !lockedOut) look = "ready";
+  else if (teamAnswering) {
+    look = "mine";
+    label = `${countdown ?? ""}`;
+    sublabel = iAmAnswering ? "Sag die Antwort!" : "Dein Team!";
+  } else if (lockedOut) {
+    look = "locked";
+    label = "🔒";
+  }
 
   return (
-    <SafeAreaView style={styles.safe} edges={["bottom"]}>
-      <View style={styles.container}>
-        <Text style={styles.code}>{lobby.code}</Text>
-        <Text style={[styles.status, connected ? styles.statusConnected : styles.statusError]}>
-          {connected ? "verbunden" : "Verbindung unterbrochen…"}
+    <>
+      <ConnectionBanner />
+      <Screen scroll={false}>
+        <Row style={styles.top}>
+          {myTeam && (
+            <Row style={styles.myTeam}>
+              <TeamDot color={myTeam.color} size={16} />
+              <Text style={styles.myTeamName} numberOfLines={1}>
+                {myTeam.name}
+              </Text>
+              <Text style={[styles.myScore, { backgroundColor: teamColor(myTeam.color) }]}>{myTeam.score}</Text>
+            </Row>
+          )}
+          <RoundCounter lobby={lobby} />
+        </Row>
+
+        <Text style={[styles.status, iAmAnswering && { color: colors.primary }]}>
+          {statusText(lobby, myId, lockedOut, countdown)}
         </Text>
 
-        <Text style={styles.label}>Spieler ({lobby.players.length})</Text>
-        <View style={styles.players}>
-          {lobby.players.map((p) => (
-            <Text
-              key={p.socketId}
-              style={[
-                styles.player,
-                p.socketId === myId && styles.me,
-                round.lockedOut.includes(p.socketId) && styles.locked,
-              ]}
-            >
-              {p.name}
-            </Text>
-          ))}
+        <View style={styles.center}>
+          <Shake trigger={shake}>
+            <BuzzerButton look={look} label={label} sublabel={sublabel} onBuzz={onBuzz} size={BUZZER_SIZE} />
+          </Shake>
         </View>
 
-        <View style={styles.spacer} />
+        <Text style={styles.feedback}>{feedback ?? ""}</Text>
 
-        <Text style={[styles.round, iAmAnswering && styles.roundMine]}>
-          {roundText(round, myId, lockedOut, countdown)}
-        </Text>
-
-        <Pressable
-          style={({ pressed }) => [
-            styles.buzz,
-            !canBuzz && styles.buzzDisabled,
-            iAmAnswering && styles.buzzMine,
-            pressed && canBuzz && styles.buzzPressed,
-          ]}
-          onPress={onBuzz}
-          disabled={!canBuzz}
-        >
-          <Text style={styles.buzzText}>{iAmAnswering ? `${countdown ?? ""}` : "BUZZ"}</Text>
-        </Pressable>
-
-        <Text style={[styles.feedback, feedback?.error && styles.feedbackError]}>
-          {feedback?.text ?? ""}
-        </Text>
-
-        <Pressable style={styles.leaveBtn} onPress={leave}>
-          <Text style={styles.leaveBtnText}>Lobby verlassen</Text>
-        </Pressable>
-      </View>
-    </SafeAreaView>
+        {round.phase === "resolved" && round.song ? (
+          <PopIn key={round.number}>
+            <SongCard song={round.song} caption={`Runde ${round.number} — Auflösung`} />
+          </PopIn>
+        ) : (
+          <Scoreboard lobby={lobby} highlightTeamId={myTeam?.id} limit={3} />
+        )}
+        <Button title="Lobby verlassen" variant="ghost" onPress={leave} style={styles.leave} />
+      </Screen>
+      <Confetti trigger={confetti} />
+    </>
   );
 }
 
-function roundText(
-  round: RoundState,
-  myId: string | undefined,
-  lockedOut: boolean,
-  countdown: number | null,
-): string {
+function statusText(lobby: LobbyState, myId: string, lockedOut: boolean, countdown: number | null): string {
+  const { round } = lobby;
   switch (round.phase) {
     case "idle":
-      return "Warte auf die erste Runde …";
+      return "Gleich geht's los …";
     case "open":
-      return lockedOut ? "Du bist für diese Runde gesperrt" : `Runde ${round.number}: Buzzer offen!`;
+      return lockedOut ? "Dein Team ist diese Runde raus" : "Song läuft — drück, wenn du ihn kennst!";
     case "answering":
-      return round.buzzer?.socketId === myId
-        ? `Du bist dran! Sag Titel/Interpret (${countdown ?? "?"}s)`
-        : `${round.buzzer?.name} antwortet … ${countdown ?? "?"}s`;
-    case "resolved":
-      return round.buzzer
-        ? `${round.buzzer.socketId === myId ? "Du hast" : `${round.buzzer.name} hat`} es erraten!`
-        : "Niemand hat es erraten";
+      return round.buzzer?.playerId === myId
+        ? `Du bist dran! Noch ${countdown ?? "?"} s`
+        : `${round.buzzer?.name} antwortet … ${countdown ?? "?"} s`;
+    case "resolved": {
+      const last = lobby.history.at(-1);
+      const winner = lobby.teams.find((t) => t.id === last?.winnerTeamId);
+      return winner ? `Punkt für ${winner.name}!` : "Diesmal hat's keiner erkannt";
+    }
   }
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#fff" },
-  container: { flex: 1, padding: 20, gap: 8 },
-  code: { fontSize: 40, fontWeight: "800", letterSpacing: 10, textAlign: "center" },
-  status: { textAlign: "center", fontSize: 14 },
-  statusConnected: { color: "#0a7c2e" },
-  statusError: { color: "#c41a1a" },
-  label: { fontSize: 13, color: "#555", marginTop: 16 },
-  players: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  player: {
-    backgroundColor: "#f0f0f0",
+  top: { justifyContent: "space-between" },
+  myTeam: { flex: 1, gap: 6 },
+  myTeamName: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink, flexShrink: 1 },
+  myScore: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    color: colors.ink,
+    borderWidth: 2,
+    borderColor: colors.ink,
     borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    fontSize: 14,
+    paddingHorizontal: 8,
     overflow: "hidden",
   },
-  me: { backgroundColor: "#fbd3e2", fontWeight: "700" },
-  locked: { color: "#999", textDecorationLine: "line-through" },
-  spacer: { flex: 1 },
-  round: { textAlign: "center", fontSize: 17, fontWeight: "600", minHeight: 24, marginBottom: 8 },
-  roundMine: { color: "#d4145a" },
-  buzz: {
-    backgroundColor: "#d4145a",
-    borderRadius: 16,
-    paddingVertical: 56,
-    alignItems: "center",
-    marginBottom: 8,
-  },
-  buzzDisabled: { backgroundColor: "#888" },
-  buzzMine: { backgroundColor: "#f39c12" },
-  buzzPressed: { backgroundColor: "#a30f44" },
-  buzzText: { color: "white", fontSize: 36, fontWeight: "800", letterSpacing: 4 },
-  feedback: { textAlign: "center", color: "#0a7c2e", fontWeight: "600", minHeight: 20 },
-  feedbackError: { color: "#c41a1a" },
-  leaveBtn: { alignItems: "center", paddingVertical: 10 },
-  leaveBtnText: { color: "#555", fontSize: 15, textDecorationLine: "underline" },
+  status: { fontFamily: fonts.bold, fontSize: 20, color: colors.ink, textAlign: "center", minHeight: 52, marginTop: space.sm },
+  center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  feedback: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink, textAlign: "center", minHeight: 26 },
+  leave: { marginTop: -4 },
 });
