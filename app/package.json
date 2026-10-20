@@ -9,8 +9,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "sounds": "node scripts/generate-sounds.mjs",
-    "build:dev": "eas build --profile development --platform android",
-    "build:apk": "eas build --profile preview --platform android"
+    "build:dev": "npx eas-cli build --profile development --platform android",
+    "build:apk": "npx eas-cli build --profile preview --platform android"
   },
   "dependencies": {
     "@expo-google-fonts/fredoka": "^0.4.1",

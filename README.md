@@ -36,13 +36,13 @@ Hosting on the phone (embedded server), mDNS lobby search and the Spotify login 
 
 ```bash
 cd app
-npx eas login
+npx eas-cli login           # "eas-cli" — the npm package "eas" is something else
 npm run build:dev           # = eas build --profile development --platform android
 ```
 
 Install the resulting APK on the phones, then `npx expo start` and open the project from the dev build. For a standalone APK without the dev server: `npm run build:apk`.
 
-iOS works the same way (`--platform ios`) but needs an Apple Developer account.
+iOS works the same way (`npx eas-cli build --profile development --platform ios`) but needs an Apple Developer account.
 
 ## Spotify setup (host only)
 
