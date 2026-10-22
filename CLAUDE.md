@@ -91,7 +91,7 @@ Falls später eine gemeinsame Zeitbasis gebraucht wird (z.B. für synchrone Anim
 - Im Februar 2026 hat Spotify Developer Mode auf 5 Test-User pro App reduziert; Extended Quota erfordert eine registrierte Firma mit 250.000 MAU. Dieses Projekt bleibt damit realistisch ein Hobby-Projekt für Freundeskreis, kein App-Store-Release.
 - Einige Endpunkte (Top-Artist-Tracks, neue Releases, Bulk-Metadaten) wurden entfernt.
 
-**Implementierung:** Das Web Playback SDK läuft nur im Browser, nicht in React Native. Stattdessen steuert die App per **Web API + Spotify Connect** die Spotify-App auf dem Host-Handy (`PUT /me/player/play|pause`). Login per OAuth Authorization Code + **PKCE** (`expo-auth-session`, kein Client-Secret in der App); Tokens in `expo-secure-store`. Client-ID trägt jeder Host selbst in den Einstellungen ein (eigene Spotify-App, max. 5 User).
+**Implementierung:** Das Web Playback SDK läuft nur im Browser, nicht in React Native. Stattdessen steuert die App per **Web API + Spotify Connect** die Spotify-App auf dem Host-Handy (`PUT /me/player/play|pause`). Login per OAuth Authorization Code + **PKCE** (`expo-auth-session`, kein Client-Secret in der App); Tokens in `expo-secure-store`. Eingebaute Client-ID (`DEFAULT_SPOTIFY_CLIENT_ID` in `app/src/storage.ts`, Leifs Spotify-App); Hosts müssen dort unter „User Management“ freigeschaltet sein (max. 5). In den Einstellungen optional eigene Client-ID.
 - Song-Quellen: eigene/kollaborative Playlists (`/playlists/{id}/items`), Lieblingssongs (`/me/tracks`), Suche mit Filtern (`year:1980-1989`, `genre:…`; max. 10 pro Seite → mehrere Seiten). Gefolgte fremde Playlists liefern seit Feb 2026 keine Inhalte mehr.
 - Ablauf: Musik startet (zufälliger Startpunkt oder Anfang), dann `round:start` mit Songinfo. Server hält die Songinfo geheim, bis die Runde `resolved` ist. Beim Buzz pausiert die Musik automatisch, bei „falsch“ läuft sie weiter.
 
@@ -161,6 +161,7 @@ GitHub-Repo: <https://github.com/LeifKa/Erkennst_du_den_Song-App>. Branch `main`
 - Tests: `npm test` (Root). Typecheck: `npm run typecheck`.
 - Dev-Server: `npm run dev` aus Repo-Root. App: `cd app && npx expo start`.
 - Expo Go reicht für Spieler-Flow und Hosten über den Dev-Server. Für Hosten auf dem Handy, mDNS und Spotify-Login: Development Build (`cd app && npm run build:dev`, EAS Cloud-Build — lokal ist kein Android SDK installiert).
+- **OTA-Updates:** `expo-updates` mit Channels (`development`/`preview`/`production`), `runtimeVersion: appVersion`. JS-Änderungen verteilen: `cd app && npm run update` (Channel `preview`). Neuer Build nur bei nativen Änderungen oder neuer `version` in `app.json`.
 - **Hinweis:** Globales `expo-cli` ist seit 2023 deprecated. Stattdessen `npx create-expo-app` zum Scaffolden und `npx expo …` für projektinterne Befehle.
 
 ## Hintergrundinfo zu Leif

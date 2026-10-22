@@ -72,13 +72,20 @@
             "usesCleartextTraffic": true
           }
         }
-      ]
+      ],
+      "expo-updates"
     ],
     "extra": {
       "eas": {
         "projectId": "daff0ff6-9f80-45c6-8049-073770f90568"
       }
     },
-    "owner": "daemolous-team"
+    "owner": "daemolous-team",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/daff0ff6-9f80-45c6-8049-073770f90568"
+    }
   }
 }

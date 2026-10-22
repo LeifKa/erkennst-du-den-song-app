@@ -5,8 +5,8 @@ import { canDiscover, canHostOnDevice, isExpoGo } from "../native";
 import { spotifyRedirectUri } from "../spotify/auth";
 import {
   loadName,
+  loadCustomSpotifyClientId,
   loadServerAddress,
-  loadSpotifyClientId,
   saveName,
   saveServerAddress,
   saveSpotifyClientId,
@@ -24,7 +24,7 @@ export function SettingsScreen() {
 
   useEffect(() => {
     loadName().then(setName);
-    loadSpotifyClientId().then(setClientId);
+    loadCustomSpotifyClientId().then(setClientId);
     loadServerAddress().then(setAddress);
   }, []);
 
@@ -58,29 +58,37 @@ export function SettingsScreen() {
       <Heading>Spotify (für Hosts)</Heading>
       <Card>
         <Body>
-          1. Auf <Text style={styles.link} onPress={() => Linking.openURL("https://developer.spotify.com/dashboard")}>developer.spotify.com/dashboard</Text> eine App
-          anlegen (API: „Web API“).{"\n"}
-          2. Diese Redirect-URI eintragen:
+          Nur der Host braucht Spotify Premium. Dein Spotify-Konto muss vom App-Betreiber freigeschaltet sein (max. 5
+          Konten). Wird die Anmeldung abgelehnt, fehlt die Freischaltung.
         </Body>
-        <Text selectable style={styles.mono}>
-          {spotifyRedirectUri()}
-        </Text>
-        <Body>3. Die Client-ID hier einfügen. Bis zu 5 Spotify-Konten kannst du unter „User Management“ freischalten.</Body>
-        <Input
-          value={clientId}
-          onChangeText={setClientId}
-          placeholder="Client-ID"
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
         <Button
           title={music.loggedIn ? "Von Spotify abmelden" : "Bei Spotify anmelden"}
           size="sm"
           variant="secondary"
-          disabled={!clientId.trim()}
           onPress={onSpotify}
         />
         <ErrorText>{error}</ErrorText>
+      </Card>
+
+      <Card color={colors.faint}>
+        <Body muted style={styles.small}>
+          Optional, eigene Spotify-App: Auf{" "}
+          <Text style={styles.link} onPress={() => Linking.openURL("https://developer.spotify.com/dashboard")}>
+            developer.spotify.com/dashboard
+          </Text>{" "}
+          eine App anlegen (API: „Web API“), diese Redirect-URI eintragen und die Client-ID hier einfügen. Leer lassen =
+          eingebaute App.
+        </Body>
+        <Text selectable style={styles.mono}>
+          {spotifyRedirectUri()}
+        </Text>
+        <Input
+          value={clientId}
+          onChangeText={setClientId}
+          placeholder="Eigene Client-ID (optional)"
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
       </Card>
 
       <Heading>Netzwerk</Heading>

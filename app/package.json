@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "sounds": "node scripts/generate-sounds.mjs",
     "build:dev": "npx eas-cli build --profile development --platform android",
-    "build:apk": "npx eas-cli build --profile preview --platform android"
+    "build:apk": "npx eas-cli build --profile preview --platform android",
+    "update": "npx eas-cli update --channel preview"
   },
   "dependencies": {
     "@expo-google-fonts/fredoka": "^0.4.1",
@@ -34,6 +35,7 @@
     "expo-network": "~8.0.8",
     "expo-secure-store": "~15.0.8",
     "expo-status-bar": "~3.0.9",
+    "expo-updates": "~29.0.20",
     "expo-web-browser": "~15.0.11",
     "react": "19.1.0",
     "react-native": "0.81.5",

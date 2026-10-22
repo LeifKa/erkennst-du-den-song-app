@@ -45,7 +45,20 @@ export async function saveServerAddress(address: string): Promise<void> {
   await AsyncStorage.setItem(KEYS.serverAddress, address);
 }
 
+/**
+ * Built-in Spotify app (Leif's developer dashboard). Not a secret: with PKCE
+ * the client id only identifies the app. Developer Mode allows 5 users, who
+ * must be allow-listed under "User Management" in the dashboard.
+ */
+export const DEFAULT_SPOTIFY_CLIENT_ID = "0b18bce9356b4afca8080513a7250f16";
+
+/** Client id used for login: the user's own override, else the built-in one. */
 export async function loadSpotifyClientId(): Promise<string> {
+  return (await loadCustomSpotifyClientId()) || DEFAULT_SPOTIFY_CLIENT_ID;
+}
+
+/** Optional own client id entered in the settings ("" = use the built-in one). */
+export async function loadCustomSpotifyClientId(): Promise<string> {
   return (await AsyncStorage.getItem(KEYS.spotifyClientId)) ?? "";
 }
 
