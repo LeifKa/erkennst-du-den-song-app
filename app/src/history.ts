@@ -12,7 +12,8 @@ export interface SessionTeam {
   name: string;
   color: number;
   score: number;
-  members: string[];
+  /** Only in records from before "one device = one team". */
+  members?: string[];
 }
 
 export interface SessionRecord {
@@ -45,7 +46,6 @@ export async function recordSession(
 ): Promise<void> {
   if (lobby.phase === "lobby" || lobby.history.length === 0) return;
   const teamName = (id: string | null) => lobby.teams.find((t) => t.id === id)?.name ?? null;
-  const me = lobby.players.find((p) => p.id === myId);
   const sessions = await loadSessions();
   const previous = sessions.find((s) => s.id === lobby.gameId);
   const record: SessionRecord = {
@@ -53,15 +53,10 @@ export async function recordSession(
     date: previous?.date ?? Date.now(),
     code: lobby.code,
     role,
-    myTeam: teamName(me?.teamId ?? null),
+    myTeam: role === "player" ? teamName(myId) : null, // a player's device is its team
     finished: lobby.phase === "finished",
     teams: lobby.teams
-      .map((t) => ({
-        name: t.name,
-        color: t.color,
-        score: t.score,
-        members: lobby.players.filter((p) => p.teamId === t.id).map((p) => p.name),
-      }))
+      .map((t) => ({ name: t.name, color: t.color, score: t.score }))
       .sort((a, b) => b.score - a.score),
     rounds: lobby.history.map((r) => ({
       number: r.number,

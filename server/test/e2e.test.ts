@@ -71,11 +71,11 @@ describe("host stack end to end", () => {
     const anna = new TestClient(url);
     const ben = new TestClient(url);
     await Promise.all([anna.client.connect(), ben.client.connect()]);
-    await anna.client.request({ t: "lobby:join", code, name: "Anna", clientId: "anna" });
-    await ben.client.request({ t: "lobby:join", code, name: "Ben", clientId: "ben" });
-    await anna.client.request({ t: "team:create", name: "Füchse" });
-    await ben.client.request({ t: "team:create", name: "Bären" });
-    await host.until(() => host.state?.teams.length === 2);
+    await anna.client.request({ t: "lobby:join", code, name: "Füchse", clientId: "anna" });
+    await ben.client.request({ t: "lobby:join", code, name: "Bären", clientId: "ben" });
+    await anna.client.request({ t: "team:ready", ready: true });
+    await ben.client.request({ t: "team:ready", ready: true });
+    await host.until(() => host.state?.teams.filter((t) => t.ready).length === 2);
 
     await host.client.request({ t: "game:start" });
     await host.client.request({ t: "round:start", song: { title: "Dancing Queen", artist: "ABBA", coverUrl: null } });

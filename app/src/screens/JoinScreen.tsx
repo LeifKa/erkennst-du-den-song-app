@@ -35,14 +35,14 @@ export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
     setAddress(`${target.host}:${target.port}`);
     loadName().then((n) => {
       if (n.trim()) doJoin(`${target.host}:${target.port}`, target.code, n);
-      else setError("Gib noch deinen Namen ein und tippe auf Beitreten.");
+      else setError("Gib noch euren Teamnamen ein und tippe auf Beitreten.");
     });
   }, [target]);
 
   async function doJoin(addr: string, lobbyCode: string, playerName = name) {
     const trimmed = playerName.trim();
     if (!trimmed) {
-      setError("Bitte gib zuerst deinen Namen ein");
+      setError("Bitte gib zuerst euren Teamnamen ein");
       return;
     }
     saveName(trimmed);
@@ -65,8 +65,8 @@ export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
 
   return (
     <Screen>
-      <Label>Dein Name</Label>
-      <Input value={name} onChangeText={setName} placeholder="z. B. Leif" autoCorrect={false} maxLength={24} />
+      <Label>Euer Teamname</Label>
+      <Input value={name} onChangeText={setName} placeholder="z. B. Die Füchse" autoCorrect={false} maxLength={24} />
 
       <Row style={styles.sectionHead}>
         <Label>Lobbys in der Nähe</Label>

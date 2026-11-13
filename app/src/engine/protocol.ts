@@ -11,20 +11,20 @@
 
 // ---------- game state ----------
 
-export interface Player {
-  /** Stable per app installation (not per connection), so reconnects keep team + identity. */
-  id: string;
-  name: string;
-  teamId: string | null;
-  connected: boolean;
-}
-
+/**
+ * One device = one team. How many people sit around that phone is none of
+ * the app's business — they share it, the app only knows the team.
+ */
 export interface Team {
+  /** = the device's client id: stable per installation, so a reconnect finds its team again. */
   id: string;
   name: string;
   /** Index into the app's team color palette. */
   color: number;
   score: number;
+  connected: boolean;
+  /** Ready to start (lobby) or to play again (after a game). Reset when a game starts. */
+  ready: boolean;
 }
 
 // either -> title OR artist is enough (1 point)
@@ -32,34 +32,43 @@ export interface Team {
 // split  -> 1 point per correct part (0–2 points)
 export type ScoringMode = "either" | "both" | "split";
 
+// points -> first team to reach `targetPoints` wins
+// rounds -> fixed number of rounds, most points wins
+export type WinMode = "points" | "rounds";
+
 export interface Settings {
-  maxTeamSize: number;
+  winMode: WinMode;
+  targetPoints: number;
   totalRounds: number;
+  /** Only shown as a countdown — running out has no effect on the game, the host decides. */
   answerTimeSec: number;
   scoring: ScoringMode;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  maxTeamSize: 4,
+  winMode: "points",
+  targetPoints: 5,
   totalRounds: 10,
   answerTimeSec: 10,
   scoring: "either",
 };
 
 export const SETTINGS_LIMITS = {
-  maxTeamSize: { min: 1, max: 10 },
+  targetPoints: { min: 1, max: 30 },
   totalRounds: { min: 1, max: 50 },
   answerTimeSec: { min: 5, max: 60 },
 } as const;
 
-// lobby    -> teams form, host configures
+export const MAX_TEAMS = 8; // = size of the app's team color palette
+
+// lobby    -> teams join and get ready, host configures
 // playing  -> rounds run
 // finished -> final scoreboard
 export type GamePhase = "lobby" | "playing" | "finished";
 
-// idle      -> no round running yet (host picks a song)
-// open      -> buzzers live
-// answering -> someone buzzed first; everyone else is locked until judged
+// idle      -> no song playing yet (host picks one)
+// open      -> music started, buzzers live
+// answering -> a team buzzed first; everyone else is locked until the host judges
 // resolved  -> round over (correct answer, skipped, or every team guessed wrong)
 export type RoundPhase = "idle" | "open" | "answering" | "resolved";
 
@@ -70,18 +79,18 @@ export interface SongInfo {
 }
 
 export interface Buzzer {
-  playerId: string;
-  name: string;
   teamId: string;
+  name: string;
 }
 
 export interface RoundState {
   number: number;
   phase: RoundPhase;
-  /** Who buzzed first; set in "answering", and the winner in "resolved". */
+  /** The team that buzzed first; set in "answering", and the winner in "resolved". */
   buzzer: Buzzer | null;
   /**
-   * Remaining answer time at the moment the server sent this state.
+   * Remaining answer time at the moment the server sent this state; 0 once
+   * it ran out (the countdown stays at 0 until the host judges).
    * Relative instead of an absolute deadline, because server and phone
    * clocks are not synchronized (see CLAUDE.md, Zeitsynchronisation).
    */
@@ -90,6 +99,8 @@ export interface RoundState {
   lockedTeams: string[];
   /** Only sent once the round is resolved — before that it would spoil the answer. */
   song: SongInfo | null;
+  /** The host may take back the last judgment (until someone buzzes again or the next song starts). */
+  canUndo: boolean;
 }
 
 export interface PlayedRound {
@@ -107,27 +118,30 @@ export interface LobbyState {
   phase: GamePhase;
   settings: Settings;
   teams: Team[];
-  players: Player[];
   round: RoundState;
   history: PlayedRound[];
+  /** Win condition reached: no new rounds, the host can go to the award ceremony. */
+  decided: boolean;
 }
 
 // ---------- client -> server ----------
 
 export type ClientMessage =
   | { t: "lobby:create"; clientId: string }
+  /** `name` is the team name. */
   | { t: "lobby:join"; code: string; name: string; clientId: string }
   | { t: "lobby:leave" }
-  | { t: "team:create"; name: string }
-  | { t: "team:join"; teamId: string }
+  | { t: "team:ready"; ready: boolean }
   | { t: "host:settings"; settings: Partial<Settings> }
-  | { t: "host:kick"; playerId: string }
+  | { t: "host:kick"; teamId: string }
   | { t: "game:start" }
   | { t: "game:finish" }
   | { t: "game:restart" }
+  /** Sent with the host's first Play: opens the buzzers. */
   | { t: "round:start"; song: SongInfo | null }
   | { t: "round:skip" }
   | { t: "round:judge"; points: number }
+  | { t: "round:undo" }
   | { t: "buzz" };
 
 export type ClientMessageType = ClientMessage["t"];
@@ -137,7 +151,7 @@ export type ClientEnvelope = ClientMessage & { rid?: number };
 
 // ---------- server -> client ----------
 
-export type Outcome = "correct" | "wrong" | "timeout";
+export type Outcome = "correct" | "wrong";
 
 export interface RoundResultEvent {
   buzzer: Buzzer;
@@ -153,13 +167,14 @@ export type ServerMessage =
   | { t: "state"; state: LobbyState }
   | { t: "buzzed"; buzzer: Buzzer }
   | { t: "result"; result: RoundResultEvent }
+  /** The host took back a judgment; the round is back in "answering". */
+  | { t: "undone"; result: RoundResultEvent }
   | { t: "closed"; reason: LobbyClosedReason };
 
 /** Data returned in the ack of each request type. */
 export interface AckData {
   "lobby:create": { code: string };
   "lobby:join": LobbyState;
-  "team:create": { teamId: string };
 }
 
 export const SERVICE_TYPE = "erkennstdudensong"; // mDNS: _erkennstdudensong._tcp

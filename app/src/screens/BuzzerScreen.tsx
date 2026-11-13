@@ -15,7 +15,6 @@ const BUZZER_SIZE = Math.min(260, Math.round(Dimensions.get("window").height * 0
 const OUTCOME_TEXT: Record<Outcome, string> = {
   correct: "richtig! 🎉",
   wrong: "leider falsch",
-  timeout: "Zeit abgelaufen ⏰",
 };
 
 export function BuzzerScreen() {
@@ -36,9 +35,13 @@ export function BuzzerScreen() {
   }, [leave]);
 
   useGameEvents((msg) => {
+    if (msg.t === "undone") {
+      showFeedback("Der Host hat seine Bewertung zurückgenommen");
+      return;
+    }
     if (msg.t !== "result") return;
     const { buzzer, outcome, points } = msg.result;
-    const who = buzzer.playerId === myId ? "Du" : buzzer.name;
+    const who = buzzer.teamId === myId ? "Ihr" : buzzer.name;
     showFeedback(`${who}: ${OUTCOME_TEXT[outcome]}${points > 1 ? ` (+${points})` : ""}`);
     if (outcome === "correct") {
       playSfx("correct");
@@ -46,7 +49,7 @@ export function BuzzerScreen() {
       setConfetti((c) => c + 1);
     } else {
       playSfx("wrong");
-      if (buzzer.playerId === myId) errorHaptic();
+      if (buzzer.teamId === myId) errorHaptic();
       setShake((s) => s + 1);
     }
   });
@@ -67,11 +70,9 @@ export function BuzzerScreen() {
 
   if (!lobby) return null;
   const { round } = lobby;
-  const me = lobby.players.find((p) => p.id === myId);
-  const myTeam = lobby.teams.find((t) => t.id === me?.teamId);
-  const lockedOut = !!myTeam && round.lockedTeams.includes(myTeam.id);
-  const iAmAnswering = round.phase === "answering" && round.buzzer?.playerId === myId;
-  const teamAnswering = round.phase === "answering" && round.buzzer?.teamId === myTeam?.id;
+  const myTeam = lobby.teams.find((t) => t.id === myId);
+  const lockedOut = round.lockedTeams.includes(myId);
+  const teamAnswering = round.phase === "answering" && round.buzzer?.teamId === myId;
 
   let look: BuzzerLook = "disabled";
   let label = "BUZZ";
@@ -80,7 +81,7 @@ export function BuzzerScreen() {
   else if (teamAnswering) {
     look = "mine";
     label = `${countdown ?? ""}`;
-    sublabel = iAmAnswering ? "Sag die Antwort!" : "Dein Team!";
+    sublabel = "Sagt die Antwort!";
   } else if (lockedOut) {
     look = "locked";
     label = "🔒";
@@ -103,7 +104,7 @@ export function BuzzerScreen() {
           <RoundCounter lobby={lobby} />
         </Row>
 
-        <Text style={[styles.status, iAmAnswering && { color: colors.primary }]}>
+        <Text style={[styles.status, teamAnswering && { color: colors.primary }]}>
           {statusText(lobby, myId, lockedOut, countdown)}
         </Text>
 
@@ -135,11 +136,12 @@ function statusText(lobby: LobbyState, myId: string, lockedOut: boolean, countdo
     case "idle":
       return "Gleich geht's los …";
     case "open":
-      return lockedOut ? "Dein Team ist diese Runde raus" : "Song läuft — drück, wenn du ihn kennst!";
-    case "answering":
-      return round.buzzer?.playerId === myId
-        ? `Du bist dran! Noch ${countdown ?? "?"} s`
-        : `${round.buzzer?.name} antwortet … ${countdown ?? "?"} s`;
+      return lockedOut ? "Ihr seid diese Runde raus" : "Song läuft — drückt, wenn ihr ihn kennt!";
+    case "answering": {
+      // The countdown is only a hint: at 0 the host still decides.
+      const time = countdown === 0 ? "Zeit um — der Host entscheidet" : `${countdown ?? "?"} s`;
+      return round.buzzer?.teamId === myId ? `Ihr seid dran! ${time}` : `${round.buzzer?.name} antwortet … ${time}`;
+    }
     case "resolved": {
       const last = lobby.history.at(-1);
       const winner = lobby.teams.find((t) => t.id === last?.winnerTeamId);

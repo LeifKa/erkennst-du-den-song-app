@@ -59,7 +59,7 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
 
   if (!lobby) return null;
   const { round, settings } = lobby;
-  const lastRound = round.number >= settings.totalRounds;
+  const decided = lobby.decided; // win condition reached: no more songs
   const running = round.phase === "open" || round.phase === "answering";
   const buzzTeam = lobby.teams.find((t) => t.id === round.buzzer?.teamId);
 
@@ -120,7 +120,7 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
               <JudgeButtons scoring={settings.scoring} onJudge={judge} busy={busy} />
             ) : running ? (
               <Button title="Auflösen / Überspringen" icon="⏭" variant="secondary" onPress={() => act(() => request({ t: "round:skip" }))} busy={busy} />
-            ) : lastRound ? (
+            ) : decided ? (
               <Button title="Zur Siegerehrung" icon="🏆" size="lg" onPress={() => act(() => request({ t: "game:finish" }))} busy={busy} />
             ) : (
               <Button
@@ -128,6 +128,16 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
                 icon="▶"
                 size="lg"
                 onPress={nextRound}
+                busy={busy}
+              />
+            )}
+            {round.canUndo && (
+              <Button
+                title="Letzte Bewertung rückgängig"
+                icon="↩"
+                variant="secondary"
+                size="sm"
+                onPress={() => act(() => request({ t: "round:undo" }))}
                 busy={busy}
               />
             )}
@@ -143,7 +153,6 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
         <PhaseCard
           phase={round.phase}
           buzzerName={round.buzzer?.name}
-          teamName={buzzTeam?.name}
           teamColorIndex={buzzTeam?.color}
           countdown={countdown}
           winner={lobby.teams.find((t) => t.id === lobby.history.at(-1)?.winnerTeamId)?.name}
@@ -183,14 +192,12 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
 function PhaseCard({
   phase,
   buzzerName,
-  teamName,
   teamColorIndex,
   countdown,
   winner,
 }: {
   phase: RoundPhase;
   buzzerName?: string;
-  teamName?: string;
   teamColorIndex?: number;
   countdown: number | null;
   winner?: string;
@@ -220,7 +227,9 @@ function PhaseCard({
             </Text>
             <Text style={styles.countdown}>{countdown ?? ""}</Text>
           </Row>
-          <Body>{teamName ? `für ${teamName} — ` : ""}Antwort anhören und bewerten.</Body>
+          <Body>
+            {countdown === 0 ? "Zeit um — du entscheidest trotzdem." : "Antwort anhören und bewerten."}
+          </Body>
         </Card>
       );
     case "resolved":

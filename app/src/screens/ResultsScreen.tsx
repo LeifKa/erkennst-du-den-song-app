@@ -5,10 +5,10 @@ import { useGameConnection } from "../GameConnection";
 import { playSfx } from "../sound";
 import { border, colors, fonts, radius, space, teamColor } from "../theme";
 import { Body, Button, Card, Heading, Screen } from "../ui";
-import { membersOf, teamsByScore } from "./parts";
+import { teamsByScore } from "./parts";
 
 export function ResultsScreen() {
-  const { lobby, role, request, leave } = useGameConnection();
+  const { lobby, role, myId, request, leave } = useGameConnection();
   const [confetti, setConfetti] = useState(0);
 
   useEffect(() => {
@@ -27,6 +27,8 @@ export function ResultsScreen() {
 
   if (!lobby) return null;
   const ranking = teamsByScore(lobby);
+  const myTeam = lobby.teams.find((t) => t.id === myId);
+  const readyCount = lobby.teams.filter((t) => t.ready && t.connected).length;
   const podium = [ranking[1], ranking[0], ranking[2]]; // 2nd, 1st, 3rd — classic podium order
   const tie = ranking.length > 1 && ranking[0].score === ranking[1].score;
 
@@ -36,11 +38,26 @@ export function ResultsScreen() {
         footer={
           role === "host" ? (
             <>
-              <Button title="Nochmal spielen" icon="🔁" size="lg" onPress={() => request({ t: "game:restart" })} />
+              <Button
+                title={`Zurück in die Lobby (${readyCount}/${lobby.teams.filter((t) => t.connected).length} bereit)`}
+                icon="🔁"
+                size="lg"
+                onPress={() => request({ t: "game:restart" })}
+              />
               <Button title="Lobby schließen" variant="ghost" onPress={leave} />
             </>
           ) : (
-            <Button title="Zurück zum Start" variant="secondary" onPress={leave} />
+            <>
+              {/* "Weiter" = ready for the next game; the host brings everyone back to the lobby. */}
+              <Button
+                title={myTeam?.ready ? "Warte auf den Host …" : "Weiter"}
+                icon="👉"
+                size="lg"
+                disabled={!!myTeam?.ready}
+                onPress={() => request({ t: "team:ready", ready: true }).catch(() => {})}
+              />
+              <Button title="Zurück zum Start" variant="ghost" onPress={leave} />
+            </>
           )
         }
       >
@@ -81,12 +98,6 @@ export function ResultsScreen() {
           </Card>
         )}
 
-        <Heading>Teams</Heading>
-        {ranking.map((team) => (
-          <Body key={team.id} muted>
-            <Text style={styles.bold}>{team.name}:</Text> {membersOf(lobby, team.id).map((p) => p.name).join(", ") || "—"}
-          </Body>
-        ))}
 
         <Heading>Gespielte Songs</Heading>
         <Card>

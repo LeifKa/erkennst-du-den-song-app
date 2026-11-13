@@ -79,7 +79,7 @@ export default function App() {
 // when the set changes, and a lobby closed by the server lands back home
 // automatically.
 function RootNavigator() {
-  const { lobby, role, myId } = useGameConnection();
+  const { lobby, role } = useGameConnection();
   useJoinLinks(!lobby);
 
   if (lobby && role === "host") {
@@ -95,12 +95,12 @@ function RootNavigator() {
   }
 
   if (lobby && role === "player") {
-    const hasTeam = !!lobby.players.find((p) => p.id === myId)?.teamId;
+    // This device is a team: no team picking, straight to the buzzer once the game runs.
     return (
       <Stack.Navigator screenOptions={{ ...screenOptions, headerShown: false }}>
         {lobby.phase === "finished" ? (
           <Stack.Screen name="Results" component={ResultsScreen} />
-        ) : lobby.phase === "playing" && hasTeam ? (
+        ) : lobby.phase === "playing" ? (
           <Stack.Screen name="Buzzer" component={BuzzerScreen} />
         ) : (
           <Stack.Screen name="PlayerLobby" component={PlayerLobbyScreen} />

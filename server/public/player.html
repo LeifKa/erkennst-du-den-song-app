@@ -22,12 +22,11 @@
     <h1>Player</h1>
     <div class="row" id="join-row">
       <input id="code" placeholder="CODE" maxlength="4" style="text-transform: uppercase" />
-      <input id="name" placeholder="Name" />
+      <input id="name" placeholder="Teamname" />
       <button id="join">Beitreten</button>
     </div>
     <div class="row">
-      <input id="team-name" placeholder="Neues Team" />
-      <button id="create-team">Team gründen</button>
+      <button id="ready" disabled>Bereit</button>
     </div>
     <ul id="teams"></ul>
     <p class="round" id="round"></p>
@@ -53,6 +52,8 @@
           } else if (msg.t === "result") {
             const r = msg.result;
             $("error").textContent = `${r.buzzer.name}: ${r.outcome}${r.points ? ` (+${r.points})` : ""}`;
+          } else if (msg.t === "undone") {
+            $("error").textContent = "Bewertung zurückgenommen";
           } else if (msg.t === "closed") {
             state = null;
             $("error").textContent = msg.reason === "kicked" ? "Du wurdest entfernt" : "Lobby geschlossen";
@@ -69,39 +70,42 @@
 
       $("join").onclick = () =>
         act({ t: "lobby:join", code: $("code").value, name: $("name").value, clientId: me });
-      $("create-team").onclick = () => act({ t: "team:create", name: $("team-name").value });
+      $("ready").onclick = () => {
+        const mine = state?.teams.find((t) => t.id === me);
+        act({ t: "team:ready", ready: !mine?.ready });
+      };
       $("buzz").onclick = () => act({ t: "buzz" });
 
+      // This tab is one team (one device = one team).
       function render() {
         const ul = $("teams");
         ul.innerHTML = "";
         if (!state) {
-          $("buzz").disabled = true;
+          $("buzz").disabled = $("ready").disabled = true;
           $("round").textContent = "";
           return;
         }
-        const mine = state.players.find((p) => p.id === me);
+        const mine = state.teams.find((t) => t.id === me);
         for (const team of state.teams) {
           const li = document.createElement("li");
-          const members = state.players.filter((p) => p.teamId === team.id).map((p) => p.name);
-          li.textContent = `${team.name} (${team.score}) — ${members.join(", ")}`;
-          if (mine?.teamId === team.id) li.classList.add("mine");
-          else {
-            const btn = document.createElement("button");
-            btn.textContent = "beitreten";
-            btn.onclick = () => act({ t: "team:join", teamId: team.id });
-            li.append(btn);
-          }
+          const flags = [team.connected ? "" : "offline", state.phase !== "playing" && team.ready ? "bereit" : ""].filter(Boolean);
+          li.textContent = `${team.name} (${team.score})${flags.length ? ` — ${flags.join(", ")}` : ""}`;
+          if (team.id === me) li.classList.add("mine");
           ul.append(li);
         }
+        $("ready").disabled = !mine || state.phase === "playing";
+        $("ready").textContent = mine?.ready ? "Bereit ✓ (zurücknehmen)" : state.phase === "finished" ? "Weiter" : "Bereit";
         const r = state.round;
-        const locked = mine?.teamId && r.lockedTeams.includes(mine.teamId);
-        $("buzz").disabled = state.phase !== "playing" || r.phase !== "open" || !mine?.teamId || locked;
+        const locked = r.lockedTeams.includes(me);
+        $("buzz").disabled = state.phase !== "playing" || r.phase !== "open" || !mine || locked;
         let text = "";
         if (state.phase === "lobby") text = "Warte auf Spielstart …";
         else if (state.phase === "finished") text = "Spiel beendet";
-        else if (r.phase === "open") text = locked ? "Dein Team ist gesperrt" : "Buzzer offen!";
-        else if (r.phase === "answering") text = `${r.buzzer.name} antwortet … ${remainingSeconds(r, receivedAt)}s`;
+        else if (r.phase === "open") text = locked ? "Ihr seid gesperrt" : "Buzzer offen!";
+        else if (r.phase === "answering") {
+          const left = remainingSeconds(r, receivedAt);
+          text = `${r.buzzer.name} antwortet … ${left > 0 ? `${left}s` : "Zeit um, der Host entscheidet"}`;
+        }
         else if (r.phase === "resolved") text = r.song ? `${r.song.title} — ${r.song.artist}` : "Runde vorbei";
         $("round").textContent = text;
       }

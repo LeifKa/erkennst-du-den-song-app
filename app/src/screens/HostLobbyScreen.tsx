@@ -2,13 +2,13 @@ import { useKeepAwake } from "expo-keep-awake";
 import { useEffect, useState } from "react";
 import { Alert, BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
-import { SETTINGS_LIMITS, type ScoringMode, type Settings } from "../engine/protocol";
+import { SETTINGS_LIMITS, type ScoringMode, type Settings, type WinMode } from "../engine/protocol";
 import { useGameConnection } from "../GameConnection";
 import { useMusic } from "../host/Music";
 import { buildJoinLink } from "../links";
 import type { ScreenProps } from "../navigation";
 import { colors, fonts, radius, space } from "../theme";
-import { Body, Button, Card, ErrorText, Heading, Label, Row, Screen, Segmented, Stepper } from "../ui";
+import { Body, Button, Card, ErrorText, Heading, Label, Screen, Segmented, Stepper } from "../ui";
 import { ConnectionBanner, TeamCard } from "./parts";
 
 export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
@@ -29,8 +29,9 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
   if (!lobby) return null;
   const settings = lobby.settings;
   const link = hostInfo?.ip ? buildJoinLink({ host: hostInfo.ip, port: hostInfo.port, code: lobby.code }) : null;
-  const playersWithTeam = lobby.players.filter((p) => p.teamId).length;
-  const loners = lobby.players.filter((p) => !p.teamId);
+  const activeTeams = lobby.teams.filter((t) => t.connected);
+  const readyTeams = activeTeams.filter((t) => t.ready).length;
+  const canStart = activeTeams.length > 0 && readyTeams === activeTeams.length;
 
   function confirmClose() {
     Alert.alert("Lobby schließen?", "Alle Spieler fliegen raus.", [
@@ -43,13 +44,13 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
     request({ t: "host:settings", settings: patch }).catch((e: Error) => setError(e.message));
   }
 
-  function kick(playerId: string, name: string) {
+  function kick(teamId: string, name: string) {
     Alert.alert(`${name} entfernen?`, undefined, [
       { text: "Abbrechen", style: "cancel" },
       {
         text: "Entfernen",
         style: "destructive",
-        onPress: () => request({ t: "host:kick", playerId }).catch((e: Error) => setError(e.message)),
+        onPress: () => request({ t: "host:kick", teamId }).catch((e: Error) => setError(e.message)),
       },
     ]);
   }
@@ -73,12 +74,18 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
         footer={
           <>
             <Button
-              title={playersWithTeam === 0 ? "Warte auf Teams …" : "Spiel starten"}
+              title={
+                activeTeams.length === 0
+                  ? "Warte auf Teams …"
+                  : canStart
+                    ? "Spiel starten"
+                    : `Warte auf Teams (${readyTeams}/${activeTeams.length} bereit)`
+              }
               icon="🚀"
               size="lg"
               onPress={onStart}
               busy={busy}
-              disabled={playersWithTeam === 0}
+              disabled={!canStart}
             />
             <Button title="Lobby schließen" variant="ghost" onPress={confirmClose} />
           </>
@@ -103,30 +110,15 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
         </Card>
 
         <Heading>
-          Teams <Text style={styles.count}>({lobby.players.length} Spieler)</Text>
+          Teams <Text style={styles.count}>({lobby.teams.length})</Text>
         </Heading>
-        {lobby.teams.length === 0 && <Body muted>Noch keine Teams. Spieler gründen sie beim Beitreten.</Body>}
+        {lobby.teams.length === 0 && <Body muted>Noch keine Teams. Jedes Handy, das beitritt, ist ein Team.</Body>}
         {lobby.teams.map((team) => (
-          <TeamCard
-            key={team.id}
-            lobby={lobby}
-            team={team}
-            hideMembers
-            footer={
-              <Row style={styles.kickRow}>
-                {lobby.players
-                  .filter((p) => p.teamId === team.id)
-                  .map((p) => (
-                    <Pressable key={p.id} onLongPress={() => kick(p.id, p.name)} style={styles.kickChip}>
-                      <Text style={styles.kickText}>{p.name} ✕</Text>
-                    </Pressable>
-                  ))}
-              </Row>
-            }
-          />
+          <Pressable key={team.id} onLongPress={() => kick(team.id, team.name)}>
+            <TeamCard team={team} />
+          </Pressable>
         ))}
-        {loners.length > 0 && <Body muted>Ohne Team: {loners.map((p) => p.name).join(", ")}</Body>}
-        {lobby.players.length > 0 && <Body muted style={styles.hint}>Lange auf einen Namen drücken, um zu entfernen.</Body>}
+        {lobby.teams.length > 0 && <Body muted style={styles.hint}>Lange auf ein Team drücken, um es zu entfernen.</Body>}
 
         <Heading>Musik</Heading>
         <Card color={music.source ? colors.mint + "40" : colors.card}>
@@ -147,18 +139,30 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
 
         <Heading>Einstellungen</Heading>
         <Card>
-          <Stepper
-            label="Max. Teamgröße"
-            value={settings.maxTeamSize}
-            {...SETTINGS_LIMITS.maxTeamSize}
-            onChange={(v) => update({ maxTeamSize: v })}
+          <Label>Wer gewinnt?</Label>
+          <Segmented<WinMode>
+            value={settings.winMode}
+            onChange={(v) => update({ winMode: v })}
+            options={[
+              { value: "points", label: "Zuerst X Punkte" },
+              { value: "rounds", label: "Feste Runden" },
+            ]}
           />
-          <Stepper
-            label="Runden"
-            value={settings.totalRounds}
-            {...SETTINGS_LIMITS.totalRounds}
-            onChange={(v) => update({ totalRounds: v })}
-          />
+          {settings.winMode === "points" ? (
+            <Stepper
+              label="Punkte zum Sieg"
+              value={settings.targetPoints}
+              {...SETTINGS_LIMITS.targetPoints}
+              onChange={(v) => update({ targetPoints: v })}
+            />
+          ) : (
+            <Stepper
+              label="Runden"
+              value={settings.totalRounds}
+              {...SETTINGS_LIMITS.totalRounds}
+              onChange={(v) => update({ totalRounds: v })}
+            />
+          )}
           <Stepper
             label="Antwortzeit"
             unit="s"
@@ -190,8 +194,5 @@ const styles = StyleSheet.create({
   qr: { padding: space.sm, backgroundColor: colors.card, borderRadius: radius.md },
   center: { textAlign: "center" },
   count: { fontFamily: fonts.regular, fontSize: 16, color: colors.muted },
-  kickRow: { flexWrap: "wrap", gap: 6 },
-  kickChip: { backgroundColor: colors.faint, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
-  kickText: { fontFamily: fonts.medium, fontSize: 13, color: colors.muted },
   hint: { fontSize: 13 },
 });

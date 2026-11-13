@@ -44,6 +44,7 @@
       <button id="wrong" class="bad">Falsch</button>
       <button id="p1" class="ok">Richtig (+1)</button>
       <button id="p2" class="ok">Beides (+2)</button>
+      <button id="undo">Rückgängig</button>
     </div>
     <p class="error" id="error"></p>
 
@@ -94,43 +95,42 @@
       $("wrong").onclick = () => act({ t: "round:judge", points: 0 });
       $("p1").onclick = () => act({ t: "round:judge", points: 1 });
       $("p2").onclick = () => act({ t: "round:judge", points: 2 });
+      $("undo").onclick = () => act({ t: "round:undo" });
 
       function render() {
         if (!state) return;
         const r = state.round;
         const phase = state.phase;
         $("start-game").disabled = phase !== "lobby";
-        $("start-round").disabled = phase !== "playing" || r.phase === "open" || r.phase === "answering";
+        $("start-round").disabled = phase !== "playing" || r.phase === "open" || r.phase === "answering" || state.decided;
+        $("undo").disabled = !r.canUndo;
         $("skip").disabled = !(r.phase === "open" || r.phase === "answering");
         $("finish").disabled = phase !== "playing";
         $("restart").disabled = phase === "lobby";
         $("wrong").disabled = $("p1").disabled = r.phase !== "answering";
         $("p2").disabled = r.phase !== "answering" || state.settings.scoring !== "split";
 
-        const teamName = (id) => state.teams.find((t) => t.id === id)?.name ?? "?";
+        const s = state.settings;
+        const goal = s.winMode === "points" ? `Ziel ${s.targetPoints} P.` : `${s.totalRounds} Runden`;
         let text;
-        if (phase === "lobby") text = "Lobby — Teams bilden sich";
+        if (phase === "lobby") text = `Lobby — Teams machen sich bereit (${goal})`;
         else if (phase === "finished") text = "Spiel beendet";
-        else if (r.phase === "idle") text = "Noch keine Runde gestartet";
-        else if (r.phase === "open") text = `Runde ${r.number}/${state.settings.totalRounds}: Buzzer offen`;
-        else if (r.phase === "answering")
-          text = `Runde ${r.number}: ${r.buzzer.name} (${teamName(r.buzzer.teamId)}) antwortet … ${remainingSeconds(r, receivedAt)}s`;
-        else text = `Runde ${r.number}: ${r.song ? `${r.song.title} — ${r.song.artist}` : "aufgelöst"}`;
+        else if (state.decided) text = "Entschieden — Spiel beenden für die Siegerehrung";
+        else if (r.phase === "idle") text = `Noch keine Runde gestartet (${goal})`;
+        else if (r.phase === "open") text = `Runde ${r.number} (${goal}): Buzzer offen`;
+        else if (r.phase === "answering") {
+          const left = remainingSeconds(r, receivedAt);
+          text = `Runde ${r.number}: ${r.buzzer.name} antwortet … ${left > 0 ? `${left}s` : "Zeit um, du entscheidest"}`;
+        } else text = `Runde ${r.number}: ${r.song ? `${r.song.title} — ${r.song.artist}` : "aufgelöst"}`;
         $("round").textContent = text;
 
         const ul = $("teams");
         ul.innerHTML = "";
         for (const team of state.teams) {
           const li = document.createElement("li");
-          const members = state.players.filter((p) => p.teamId === team.id).map((p) => p.name + (p.connected ? "" : " (offline)"));
-          li.textContent = `${team.name}: ${team.score} Pkt — ${members.join(", ")}`;
+          const flags = [team.connected ? "" : "offline", phase !== "playing" && team.ready ? "bereit" : ""].filter(Boolean);
+          li.textContent = `${team.name}: ${team.score} Pkt${flags.length ? ` (${flags.join(", ")})` : ""}`;
           if (r.lockedTeams.includes(team.id)) li.classList.add("locked");
-          ul.append(li);
-        }
-        const loners = state.players.filter((p) => !p.teamId);
-        if (loners.length) {
-          const li = document.createElement("li");
-          li.textContent = `ohne Team: ${loners.map((p) => p.name).join(", ")}`;
           ul.append(li);
         }
       }

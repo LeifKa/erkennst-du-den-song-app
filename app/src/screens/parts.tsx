@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import type { LobbyState, SongInfo, Team } from "../engine/protocol";
+import type { LobbyState, Settings, SongInfo, Team } from "../engine/protocol";
 import { useGameConnection } from "../GameConnection";
 import { border, colors, fonts, radius, space, teamColor } from "../theme";
-import { Body, Card, Chip, Row, TeamDot } from "../ui";
+import { Card, Chip, Row, TeamDot } from "../ui";
 
 // Game-specific pieces shared by host and player screens.
 
@@ -17,8 +17,13 @@ export function teamsByScore(lobby: LobbyState): Team[] {
   return [...lobby.teams].sort((a, b) => b.score - a.score);
 }
 
-export function membersOf(lobby: LobbyState, teamId: string) {
-  return lobby.players.filter((p) => p.teamId === teamId);
+/** The game settings as short labels (shown to teams, read-only). */
+export function settingsLabels(settings: Settings): string[] {
+  return [
+    settings.winMode === "points" ? `🏁 ${settings.targetPoints} Punkte zum Sieg` : `🏁 ${settings.totalRounds} Runden`,
+    `⏱ ${settings.answerTimeSec} s Antwortzeit`,
+    `✅ ${SCORING_LABEL[settings.scoring]}`,
+  ];
 }
 
 /** Compact list of teams with scores. */
@@ -56,38 +61,19 @@ export function Scoreboard({
   );
 }
 
-/** One team with its members (lobby screens). */
-export function TeamCard({
-  lobby,
-  team,
-  mine,
-  footer,
-  hideMembers,
-}: {
-  lobby: LobbyState;
-  team: Team;
-  mine?: boolean;
-  footer?: ReactNode;
-  /** The footer shows the members itself. */
-  hideMembers?: boolean;
-}) {
-  const members = membersOf(lobby, team.id);
+/** One team with its ready state (lobby screens). */
+export function TeamCard({ team, mine, footer }: { team: Team; mine?: boolean; footer?: ReactNode }) {
+  const status = !team.connected ? "offline" : team.ready ? "✓ bereit" : "wartet …";
   return (
     <Card color={mine ? teamColor(team.color) + "40" : colors.card} style={styles.teamCard}>
       <Row>
         <TeamDot color={team.color} size={18} />
         <Text style={styles.teamCardName} numberOfLines={1}>
           {team.name}
+          {mine ? "  ⭐" : ""}
         </Text>
-        <Chip label={`${members.length}/${lobby.settings.maxTeamSize}`} />
+        <Chip label={status} color={team.ready && team.connected ? colors.mint : undefined} />
       </Row>
-      {!hideMembers && (
-        <Body muted={members.length === 0}>
-        {members.length === 0
-          ? "noch leer"
-          : members.map((p) => (p.connected ? p.name : `${p.name} (offline)`)).join(" · ")}
-        </Body>
-      )}
       {footer}
     </Card>
   );
@@ -128,9 +114,15 @@ export function ConnectionBanner() {
 }
 
 export function RoundCounter({ lobby }: { lobby: LobbyState }) {
+  const { settings } = lobby;
+  const round = Math.max(lobby.round.number, 1);
   return (
     <Chip
-      label={`Runde ${Math.max(lobby.round.number, 1)} / ${lobby.settings.totalRounds}`}
+      label={
+        settings.winMode === "rounds"
+          ? `Runde ${round} / ${settings.totalRounds}`
+          : `Runde ${round} · Ziel ${settings.targetPoints} P.`
+      }
       color={colors.yellow}
     />
   );

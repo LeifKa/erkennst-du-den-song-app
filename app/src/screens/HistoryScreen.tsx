@@ -113,7 +113,7 @@ export function HistoryDetailScreen({ navigation, route }: ScreenProps<"HistoryD
                 {t.name}
                 {t.name === session.myTeam ? "  ⭐" : ""}
               </Text>
-              <Text style={styles.members}>{t.members.join(", ") || "—"}</Text>
+              {t.members?.length ? <Text style={styles.members}>{t.members.join(", ")}</Text> : null}
             </View>
             <Text style={styles.score}>{t.score}</Text>
           </View>

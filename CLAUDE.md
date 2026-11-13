@@ -134,10 +134,14 @@ GitHub-Repo: <https://github.com/LeifKa/Erkennst_du_den_Song-App>. Branch `main`
 
 ## Spielregeln im Code
 
-- **Teams:** Spieler gründen Teams selbst oder treten bei (max. Teamgröße = Host-Einstellung, max. 8 Teams). Teamwechsel nur vor Spielbeginn; Nachzügler ohne Team dürfen während des Spiels eins wählen. Leere Teams verschwinden nur in der Lobby-Phase.
-- **Phasen:** Spiel `lobby → playing → finished`; Runde `idle → open → answering → resolved`. Erster Buzz sperrt alle anderen (Event-Loop = Empfangsreihenfolge, kein Lock nötig). Falsch/Timeout → **ganzes Team** für die Runde gesperrt; sind alle aktiven Teams gesperrt → `resolved`.
-- **Einstellungen:** Teamgröße, Rundenzahl, Antwortzeit, Bewertungsmodus (`either`: Titel oder Interpret = 1 P., `both`: beides nötig = 1 P., `split`: je Teil 1 P.).
-- **Identität ohne Account:** Pro Installation eine zufällige `clientId` (AsyncStorage). Reconnect mit derselben ID → gleicher Spieler, gleiches Team. Host-Verbindungsabbruch: 60 s Gnadenfrist, dann wird die Lobby geschlossen.
+Gewünschter Ablauf, Entscheidungen und Umsetzungsplan: `docs/programmablauf.md` (Mermaid-Diagramme).
+
+- **Teams:** **Ein Gerät = ein Team** (Team-ID = `clientId` des Handys). Beim Beitreten wird nur der Teamname eingegeben (eindeutig, max. 8 Teams). Wie viele Leute sich ein Handy teilen, ist der App egal. Nachzügler dürfen einem laufenden Spiel beitreten.
+- **Ready:** Host kann erst starten, wenn alle verbundenen Teams bereit sind. Einstellungsänderung setzt Ready zurück. Nach dem Spiel = „Weiter“; `game:restart` bringt alle zurück in die Lobby, Ready bleibt erhalten.
+- **Phasen:** Spiel `lobby → playing → finished`; Runde `idle → open → answering → resolved`. `round:start` (mit dem ersten Play des Hosts) öffnet die Buzzer. Erster Buzz sperrt alle anderen (Event-Loop = Empfangsreihenfolge, kein Lock nötig). Falsch → Team für die Runde gesperrt; sind alle aktiven Teams gesperrt → `resolved`.
+- **Antwortzeit ist nur Anzeige:** kein automatischer Timeout, der Host bewertet ab dem Buzz jederzeit, auch nach Ablauf. `round:undo` nimmt die letzte Bewertung zurück (bis zum nächsten Buzz oder Song).
+- **Einstellungen:** Siegbedingung (`points`: zuerst X Punkte – Standard, `rounds`: feste Rundenzahl), Antwortzeit, Bewertungsmodus (`either`: Titel oder Interpret = 1 P., `both`: beides nötig = 1 P., `split`: je Teil 1 P.). `LobbyState.decided` = Siegbedingung erreicht → keine neuen Runden.
+- **Identität ohne Account:** Pro Installation eine zufällige `clientId` (AsyncStorage). Reconnect mit derselben ID → gleiches Team mit Punkten. Host-Verbindungsabbruch: 60 s Gnadenfrist, dann wird die Lobby geschlossen.
 - **Spielverlauf:** Jedes Gerät speichert beendete (und abgebrochene, mit ≥1 Runde) Spiele lokal: Teams, Punkte, Songs. Max. 50 Einträge.
 
 ## Roadmap
