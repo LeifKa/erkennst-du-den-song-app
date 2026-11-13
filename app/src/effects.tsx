@@ -160,6 +160,77 @@ const flashStyles = StyleSheet.create({
   text: { fontFamily: fonts.bold, fontSize: 30, color: colors.ink },
 });
 
+// ---------- victory ----------
+
+const CELEBRATION_MS = 7000;
+
+/**
+ * Full-screen party on the winning team's phone: their team color, a
+ * bouncing trophy and several confetti waves. Disappears by itself (or on
+ * tap) and leaves the podium behind it.
+ */
+export function WinnerCelebration({ color, teamName }: { color: string; teamName: string }) {
+  const [visible, setVisible] = useState(true);
+  const [wave, setWave] = useState(1);
+  const bounce = useRef(new Animated.Value(0)).current;
+  const enter = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.spring(enter, { toValue: 1, friction: 5, tension: 80, useNativeDriver: true }).start();
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(bounce, { toValue: 1, duration: 420, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(bounce, { toValue: 0, duration: 420, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    // A new wave replaces the previous one, so wait until it has nearly fallen through.
+    const waves = setInterval(() => setWave((w) => w + 1), 2100);
+    const end = setTimeout(() => setVisible(false), CELEBRATION_MS);
+    return () => {
+      loop.stop();
+      clearInterval(waves);
+      clearTimeout(end);
+    };
+  }, [bounce, enter]);
+
+  if (!visible) return null;
+  return (
+    <Pressable style={[StyleSheet.absoluteFill, winStyles.backdrop, { backgroundColor: color }]} onPress={() => setVisible(false)}>
+      <Animated.View style={[winStyles.center, { opacity: enter, transform: [{ scale: enter }] }]}>
+        <Animated.Text
+          style={[
+            winStyles.trophy,
+            {
+              transform: [
+                { translateY: bounce.interpolate({ inputRange: [0, 1], outputRange: [0, -36] }) },
+                { rotate: bounce.interpolate({ inputRange: [0, 1], outputRange: ["-8deg", "8deg"] }) },
+              ],
+            },
+          ]}
+        >
+          🏆
+        </Animated.Text>
+        <Text style={winStyles.title}>Ihr habt gewonnen!</Text>
+        <Text style={winStyles.name} numberOfLines={2}>
+          {teamName}
+        </Text>
+        <Text style={winStyles.hint}>Tippen zum Weiter</Text>
+      </Animated.View>
+      <Confetti trigger={wave} />
+    </Pressable>
+  );
+}
+
+const winStyles = StyleSheet.create({
+  backdrop: { alignItems: "center", justifyContent: "center", padding: 24 },
+  center: { alignItems: "center", gap: 8 },
+  trophy: { fontSize: 130 },
+  title: { fontFamily: fonts.bold, fontSize: 38, color: colors.ink, textAlign: "center" },
+  name: { fontFamily: fonts.bold, fontSize: 26, color: colors.ink, textAlign: "center", opacity: 0.8 },
+  hint: { fontFamily: fonts.medium, fontSize: 15, color: colors.ink, opacity: 0.6, marginTop: 24 },
+});
+
 // ---------- answer timer ----------
 
 /**

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
-import { Confetti, PopIn } from "../effects";
+import { Confetti, PopIn, WinnerCelebration } from "../effects";
 import { useGameConnection } from "../GameConnection";
 import { playSfx } from "../sound";
 import { border, colors, fonts, radius, space, teamColor } from "../theme";
@@ -28,9 +28,20 @@ export function ResultsScreen() {
   if (!lobby) return null;
   const ranking = teamsByScore(lobby);
   const myTeam = lobby.teams.find((t) => t.id === myId);
-  const readyCount = lobby.teams.filter((t) => t.ready && t.connected).length;
+  const active = lobby.teams.filter((t) => t.connected);
+  const readyCount = active.filter((t) => t.ready).length;
   const podium = [ranking[1], ranking[0], ranking[2]]; // 2nd, 1st, 3rd — classic podium order
-  const tie = ranking.length > 1 && ranking[0].score === ranking[1].score;
+  const topScore = ranking[0]?.score ?? 0;
+  // Everyone with the top score wins (a tie has several winners); 0 points is no win.
+  const winners = topScore > 0 ? ranking.filter((t) => t.score === topScore) : [];
+  const iWon = role === "player" && winners.some((t) => t.id === myId);
+  const myPlace = myTeam ? ranking.filter((t) => t.score > myTeam.score).length + 1 : null;
+  const title =
+    winners.length === 0
+      ? "Keiner hat gepunktet 🤷"
+      : winners.length > 1
+        ? `Unentschieden: ${winners.map((t) => t.name).join(" & ")}!`
+        : `${winners[0].name} gewinnt!`;
 
   return (
     <>
@@ -39,7 +50,7 @@ export function ResultsScreen() {
           role === "host" ? (
             <>
               <Button
-                title={`Zurück in die Lobby (${readyCount}/${lobby.teams.filter((t) => t.connected).length} bereit)`}
+                title={`Zurück in die Lobby (${readyCount}/${active.length} weiter)`}
                 icon="🔁"
                 size="lg"
                 onPress={() => request({ t: "game:restart" })}
@@ -61,7 +72,12 @@ export function ResultsScreen() {
           )
         }
       >
-        <Text style={styles.title}>{tie ? "Unentschieden!" : `${ranking[0]?.name ?? "—"} gewinnt!`}</Text>
+        <Text style={styles.title}>{title}</Text>
+        {role === "player" && myTeam && myPlace !== null && (
+          <Body muted style={styles.center}>
+            {iWon ? "Glückwunsch — ihr seid ganz oben! 🎉" : `Ihr seid auf Platz ${myPlace} mit ${myTeam.score} Punkten.`}
+          </Body>
+        )}
 
         <View style={styles.podium}>
           {podium.map((team, i) =>
@@ -116,9 +132,26 @@ export function ResultsScreen() {
             </View>
           ))}
         </Card>
+        <Heading>Nochmal?</Heading>
+        <Card>
+          <Body muted style={styles.small}>
+            {role === "host"
+              ? "Teams, die „Weiter“ drücken, sind in der Lobby gleich wieder bereit."
+              : "Drückt „Weiter“, wenn ihr nochmal spielen wollt. Der Host holt alle zurück in die Lobby."}
+          </Body>
+          {lobby.teams.map((team) => (
+            <View key={team.id} style={styles.readyRow}>
+              <Text style={styles.readyName} numberOfLines={1}>
+                {team.name}
+              </Text>
+              <Text style={styles.readyState}>{!team.connected ? "weg" : team.ready ? "✓ Weiter" : "…"}</Text>
+            </View>
+          ))}
+        </Card>
         <Body muted style={styles.small}>Dieses Spiel ist unter „Vergangene Spiele“ gespeichert.</Body>
       </Screen>
       <Confetti trigger={confetti} />
+      {iWon && myTeam && <WinnerCelebration color={teamColor(myTeam.color)} teamName={myTeam.name} />}
     </>
   );
 }
@@ -145,4 +178,8 @@ const styles = StyleSheet.create({
   blockScore: { fontFamily: fonts.bold, fontSize: 26, color: colors.ink },
   songRow: { flexDirection: "row", gap: space.sm, alignItems: "center", paddingVertical: 4 },
   songNo: { fontFamily: fonts.bold, fontSize: 16, color: colors.muted, width: 24 },
+  center: { textAlign: "center" },
+  readyRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm },
+  readyName: { flex: 1, fontFamily: fonts.medium, fontSize: 16, color: colors.ink },
+  readyState: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink },
 });

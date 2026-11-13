@@ -1,6 +1,6 @@
 # Programmablauf
 
-Stand: 13.11.2026. Grundlage ist Leifs Beschreibung des gewünschten Ablaufs (Soll) inklusive der Entscheidungen aus der zweiten Runde, abgeglichen mit dem Code auf `feat/full-roadmap` (Ist).
+Stand: 13.11.2026. Grundlage ist Leifs Beschreibung des gewünschten Ablaufs (Soll) inklusive der Entscheidungen aus der zweiten Runde. Die Umsetzungsschritte 1–5 (Abschnitt 5) sind im Code auf `feat/full-roadmap` umgesetzt; auf echten Handys ist das noch nicht getestet. Offen ist nur die Funktion Profilbilder (kommt später).
 
 ## Entscheidungen
 
@@ -77,8 +77,7 @@ flowchart TD
     classDef missing fill:#ffd0d0,stroke:#c0392b,color:#111
     classDef later fill:#eeeeee,stroke:#999,stroke-dasharray:5 5,color:#555
     class start,home,appSettings,lobbyOpen,buzz,point,anyLeft,noPoint ok
-    class hostWait,joinChoice,teamName,teamWait,pick,play,answering,judge,locked,gameOver,victory,again diff
-    class ready missing
+    class hostWait,joinChoice,teamName,teamWait,pick,play,answering,judge,locked,gameOver,victory,again,ready ok
     class avatar later
 ```
 
@@ -86,7 +85,7 @@ flowchart TD
 
 ### Soll
 
-Gegenüber heute fallen zwei Regeln weg bzw. kommen dazu: Der Timer beendet die Antwortphase **nicht** mehr, und der Host kann seine letzte Bewertung **zurücknehmen**.
+Gegenüber der alten Version fallen zwei Regeln weg bzw. kommen dazu: Der Timer beendet die Antwortphase **nicht** mehr, und der Host kann seine letzte Bewertung **zurücknehmen**. So ist es jetzt in `app/src/engine/round.ts` umgesetzt.
 
 ```mermaid
 stateDiagram-v2
@@ -113,9 +112,9 @@ stateDiagram-v2
     end note
 ```
 
-### Ist (zum Vergleich)
+### Vorher (zum Vergleich)
 
-So entscheidet die Engine (`app/src/engine/round.ts`) heute:
+So entschied die Engine vor dem Umbau:
 
 ```mermaid
 stateDiagram-v2
@@ -130,7 +129,9 @@ stateDiagram-v2
     resolved --> [*]: letzte Runde → Siegerehrung
 ```
 
-## 3. Was sich im Code ändern muss
+## 3. Was sich im Code ändern musste
+
+Alle Punkte sind umgesetzt (außer den Profilbildern, die kommen später).
 
 ### Engine (`app/src/engine/`)
 
@@ -177,5 +178,5 @@ Alle Fragen zum Konzept sind geklärt. Geplante Reihenfolge, weil die späteren 
 2. ✅ **Beitreten und Wartelobby:** Teamname statt Spielername, Code-Eingabe ohne IP (mDNS), Ready-Button, Einstellungen als Info-Karte für Teams.
 3. ✅ **Spielablauf-Screens:** Buzzer-Screen mit großem/kleinem Timer und Farbverlauf, Host-Screen mit getrenntem Song-Wählen und Play, Pause/Slider, Rückgängig.
 4. ✅ **Spotify-Auswahl in der App:** Playlists, Lieblingssongs und Suche durchblättern, einzelnen Song wählen.
-5. **Spielende:** Siegesanimation, „Weiter“ für alle, zurück in die Wartelobby.
+5. ✅ **Spielende:** Siegesanimation auf den Handys der Gewinner, Platzierung für alle anderen, „Weiter“ für alle, zurück in die Wartelobby.
 6. **Später:** Profilbilder mit Leifs eigenen Bildern.

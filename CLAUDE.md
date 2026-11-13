@@ -7,9 +7,9 @@ Eine plattformübergreifende Mobile-App für das Partyspiel "Erkennst du den Son
 ### Spielablauf
 
 - Ein Host erstellt eine Lobby; andere treten per QR-Code, Link oder Code bei.
-- Spieler organisieren sich in Teams.
-- Host konfiguriert Einstellungen (Teamgröße, Anzahl Runden, Antwortzeit, Bewertungsmodus).
-- Pro Runde wählt der Host einen Song und spielt ihn auf seinem Gerät ab (an Bluetooth-Lautsprecher gekoppelt).
+- Jedes beitretende Handy ist ein Team (mehrere Leute teilen sich ein Handy). Teams melden sich bereit.
+- Host konfiguriert Einstellungen (Siegbedingung Punkteziel/Rundenzahl, Antwortzeit, Bewertungsmodus).
+- Pro Runde wählt der Host einen Song (einzeln oder per Zufall) und spielt ihn auf seinem Gerät ab (an Bluetooth-Lautsprecher gekoppelt); erst sein Play öffnet die Buzzer.
 - Spieler drücken auf ihrem Handy den Buzzer, sobald sie glauben, den Song zu kennen. Das Handy spielt einen Buzzer-Sound ab.
 - Der erste Buzzer sperrt alle anderen. Das buzzende Team hat eine festgelegte Zeit, Songtitel und/oder Interpret zu nennen.
 - Der Host bewertet die Antwort (richtig/falsch). Bei "richtig" gibt es Animation und Sound auf allen Geräten. Bei "falsch" wird das Team für diese Runde gesperrt, andere können weiterraten.
@@ -93,7 +93,8 @@ Falls später eine gemeinsame Zeitbasis gebraucht wird (z.B. für synchrone Anim
 
 **Implementierung:** Das Web Playback SDK läuft nur im Browser, nicht in React Native. Stattdessen steuert die App per **Web API + Spotify Connect** die Spotify-App auf dem Host-Handy (`PUT /me/player/play|pause`). Login per OAuth Authorization Code + **PKCE** (`expo-auth-session`, kein Client-Secret in der App); Tokens in `expo-secure-store`. Eingebaute Client-ID (`DEFAULT_SPOTIFY_CLIENT_ID` in `app/src/storage.ts`, Leifs Spotify-App); Hosts müssen dort unter „User Management“ freigeschaltet sein (max. 5). In den Einstellungen optional eigene Client-ID.
 - Song-Quellen: eigene/kollaborative Playlists (`/playlists/{id}/items`), Lieblingssongs (`/me/tracks`), Suche mit Filtern (`year:1980-1989`, `genre:…`; max. 10 pro Seite → mehrere Seiten). Gefolgte fremde Playlists liefern seit Feb 2026 keine Inhalte mehr.
-- Ablauf: Musik startet (zufälliger Startpunkt oder Anfang), dann `round:start` mit Songinfo. Server hält die Songinfo geheim, bis die Runde `resolved` ist. Beim Buzz pausiert die Musik automatisch, bei „falsch“ läuft sie weiter.
+- Auswahl: Musik-Screen öffnet Songlisten (`MusicTracksScreen`): einzelnen Song antippen = als Nächstes vormerken, oder ganze Liste als Zufalls-Pool. Gespielte Songs werden markiert.
+- Ablauf: Host merkt Song vor (nur er sieht ihn), Play startet die Musik (zufälliger Startpunkt oder Anfang), dann `round:start` mit Songinfo. Server hält die Songinfo geheim, bis die Runde `resolved` ist. Wiedergabe-Leiste mit Play/Pause, ±10 s und Slider (`seek`, eigener Slider ohne native Lib). Beim Buzz pausiert die Musik automatisch, nach „falsch“ läuft sie nach der Animation weiter.
 
 **Fallback:** Ohne Spotify spielt der Host Musik aus beliebiger Quelle und startet Runden per Knopf (ohne Songinfo).
 
