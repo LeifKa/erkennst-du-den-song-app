@@ -4,14 +4,33 @@ import { NoDeviceError, SpotifyApi, type Track } from "../spotify/api";
 import { isLoggedIn, loginToSpotify, logoutFromSpotify } from "../spotify/auth";
 import { loadSpotifyClientId, loadStartMode, saveStartMode, type StartMode } from "../storage";
 
-// The host's "DJ": which songs are in the pool, which one is next, and
-// remote control of the Spotify app on this phone. Without Spotify the host
-// can still play: songs come from anywhere and rounds start without metadata.
+// The host's "DJ": which songs are in the pool, which one is lined up next,
+// and remote control of the Spotify app on this phone (play, pause, seek).
+// Without Spotify the host can still play: songs come from anywhere and
+// rounds start without metadata.
 
 export interface MusicSource {
   label: string;
-  /** Shuffled once when chosen; rounds take them in order, so no song repeats. */
+  /** Shuffled once when chosen; random picks take them in order, so no song repeats. */
   tracks: Track[];
+}
+
+/**
+ * Where the song was at a known moment. The position "now" is computed
+ * from it (positionAt), so the UI can tick smoothly without asking
+ * Spotify every second.
+ */
+export interface Playback {
+  positionMs: number;
+  /** Local clock (Date.now()) when positionMs was true. */
+  at: number;
+  playing: boolean;
+  durationMs: number;
+}
+
+export function positionAt(playback: Playback, now = Date.now()): number {
+  const pos = playback.playing ? playback.positionMs + (now - playback.at) : playback.positionMs;
+  return Math.min(Math.max(0, pos), playback.durationMs);
 }
 
 interface Music {
@@ -21,7 +40,11 @@ interface Music {
   source: MusicSource | null;
   /** Songs left in the pool. */
   remaining: number;
+  /** Lined up for the next round, not playing yet (only the host sees it). */
+  queued: Track | null;
+  /** The song of the running round. */
   current: Track | null;
+  playback: Playback | null;
   startMode: StartMode;
   error: string | null;
   /** Re-reads client id and login state (after changing settings). */
@@ -30,11 +53,15 @@ interface Music {
   logout(): Promise<void>;
   setSource(source: MusicSource | null): void;
   setStartMode(mode: StartMode): void;
-  /** Takes the next song from the pool (null if empty / no source). */
-  takeNext(): Track | null;
-  play(track: Track): Promise<void>;
+  /** Lines up the next random song from the pool (null if empty / no source). */
+  queueRandom(): Track | null;
+  /** Lines up a hand-picked song. */
+  queue(track: Track | null): void;
+  /** Plays the queued song; it becomes `current`. Throws if Spotify can't play. */
+  playQueued(): Promise<Track>;
   pause(): Promise<void>;
   resume(): Promise<void>;
+  seek(positionMs: number): Promise<void>;
   openSpotifyApp(): void;
 }
 
@@ -51,11 +78,15 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const [loggedIn, setLoggedIn] = useState(false);
   const [source, setSourceState] = useState<MusicSource | null>(null);
   const [position, setPosition] = useState(0);
+  const [queued, setQueued] = useState<Track | null>(null);
   const [current, setCurrent] = useState<Track | null>(null);
+  const [playback, setPlayback] = useState<Playback | null>(null);
   const [startMode, setStartModeState] = useState<StartMode>("random");
   const [error, setError] = useState<string | null>(null);
   const deviceRef = useRef<string | null>(null);
   const positionRef = useRef(0);
+  const playbackRef = useRef<Playback | null>(null);
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const api = clientId && loggedIn ? new SpotifyApi(clientId) : null;
 
@@ -67,7 +98,15 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refresh();
     loadStartMode().then(setStartModeState);
+    return () => {
+      if (syncTimer.current) clearTimeout(syncTimer.current);
+    };
   }, [refresh]);
+
+  function updatePlayback(next: Playback | null) {
+    playbackRef.current = next;
+    setPlayback(next);
+  }
 
   async function login() {
     await loginToSpotify(clientId);
@@ -79,13 +118,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     await logoutFromSpotify();
     setLoggedIn(false);
     setSourceState(null);
+    setQueued(null);
   }
 
   function setSource(next: MusicSource | null) {
     setSourceState(next ? { ...next, tracks: shuffle(next.tracks) } : null);
     positionRef.current = 0;
     setPosition(0);
-    setCurrent(null);
+    setQueued(null);
   }
 
   function setStartMode(mode: StartMode) {
@@ -93,11 +133,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     saveStartMode(mode);
   }
 
-  function takeNext(): Track | null {
+  function queueRandom(): Track | null {
     if (!source || positionRef.current >= source.tracks.length) return null;
     const track = source.tracks[positionRef.current++];
     setPosition(positionRef.current);
+    setQueued(track);
     return track;
+  }
+
+  function queue(track: Track | null) {
+    setQueued(track);
   }
 
   /** Device to play on: remembered one, else the active one, else this phone. */
@@ -124,21 +169,48 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function play(track: Track) {
+  /**
+   * Spotify needs a moment to act on a command, so our own guess of the
+   * position drifts a bit. Shortly after each command, ask once where the
+   * song really is.
+   */
+  function scheduleSync() {
+    if (syncTimer.current) clearTimeout(syncTimer.current);
+    syncTimer.current = setTimeout(async () => {
+      const current = playbackRef.current;
+      if (!api || !current) return;
+      try {
+        const state = await api.playbackState();
+        if (state) updatePlayback({ ...current, positionMs: state.positionMs, at: Date.now(), playing: state.isPlaying });
+      } catch {
+        // Only a correction — the local estimate is good enough.
+      }
+    }, 900);
+  }
+
+  async function playQueued(): Promise<Track> {
+    const track = queued;
+    if (!track) throw new Error("Kein Song ausgewählt");
     const positionMs = startMode === "random" ? randomStart(track.durationMs) : 0;
     try {
       await withDevice((spotify, id) => spotify.play(id, track.uri, positionMs));
-      setCurrent(track);
-      setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      throw e;
+      throw e; // the song stays queued, the host can try again
     }
+    setCurrent(track);
+    setQueued(null);
+    setError(null);
+    updatePlayback({ positionMs, at: Date.now(), playing: true, durationMs: track.durationMs });
+    scheduleSync();
+    return track;
   }
 
-  // Pause/resume happen automatically on buzz/judge — failures shouldn't
+  // Pause/resume also happen automatically on buzz/judge — failures shouldn't
   // interrupt the game, they just show up as a hint.
   async function pause() {
+    const pb = playbackRef.current;
+    if (pb?.playing) updatePlayback({ ...pb, positionMs: positionAt(pb), at: Date.now(), playing: false });
     try {
       await withDevice((spotify, id) => spotify.pause(id));
     } catch (e) {
@@ -147,8 +219,22 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }
 
   async function resume() {
+    const pb = playbackRef.current;
+    if (pb && !pb.playing) updatePlayback({ ...pb, at: Date.now(), playing: true });
     try {
       await withDevice((spotify, id) => spotify.resume(id));
+      scheduleSync();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function seek(positionMs: number) {
+    const pb = playbackRef.current;
+    if (pb) updatePlayback({ ...pb, positionMs: Math.min(Math.max(0, positionMs), pb.durationMs), at: Date.now() });
+    try {
+      await withDevice((spotify, id) => spotify.seek(id, positionMs));
+      scheduleSync();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -166,7 +252,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         api,
         source,
         remaining: source ? source.tracks.length - position : 0,
+        queued,
         current,
+        playback,
         startMode,
         error,
         refresh,
@@ -174,10 +262,12 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         logout,
         setSource,
         setStartMode,
-        takeNext,
-        play,
+        queueRandom,
+        queue,
+        playQueued,
         pause,
         resume,
+        seek,
         openSpotifyApp,
       }}
     >

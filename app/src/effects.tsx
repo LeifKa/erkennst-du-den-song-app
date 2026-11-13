@@ -102,6 +102,93 @@ export function PopIn({ children, delay = 0 }: { children: ReactNode; delay?: nu
   return <Animated.View style={{ transform: [{ scale: s }], opacity: s }}>{children}</Animated.View>;
 }
 
+// ---------- judgment flash ----------
+
+export type FlashKind = "correct" | "wrong" | "undone";
+
+const FLASH: Record<FlashKind, { icon: string; text: string; color: string }> = {
+  correct: { icon: "✓", text: "Richtig!", color: colors.mint },
+  wrong: { icon: "✗", text: "Falsch!", color: colors.danger },
+  undone: { icon: "↩", text: "Zurückgenommen", color: colors.yellow },
+};
+
+/**
+ * Big stamp over the whole screen right after the host judged: pops in,
+ * stays a moment, fades out. Shown on every device at the same time.
+ */
+export function JudgmentFlash({ flash }: { flash: { kind: FlashKind; id: number } | null }) {
+  if (!flash) return null;
+  return <FlashStamp key={flash.id} kind={flash.kind} />;
+}
+
+function FlashStamp({ kind }: { kind: FlashKind }) {
+  const scale = useRef(new Animated.Value(0.3)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.sequence([
+      Animated.parallel([
+        Animated.spring(scale, { toValue: 1, friction: 4, tension: 140, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 120, useNativeDriver: true }),
+      ]),
+      Animated.delay(900),
+      Animated.timing(opacity, { toValue: 0, duration: 350, useNativeDriver: true }),
+    ]).start();
+  }, [scale, opacity]);
+  const { icon, text, color } = FLASH[kind];
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, flashStyles.center]}>
+      <Animated.View style={[flashStyles.stamp, { backgroundColor: color, opacity, transform: [{ scale }, { rotate: "-6deg" }] }]}>
+        <Text style={flashStyles.icon}>{icon}</Text>
+        <Text style={flashStyles.text}>{text}</Text>
+      </Animated.View>
+    </View>
+  );
+}
+
+const flashStyles = StyleSheet.create({
+  center: { alignItems: "center", justifyContent: "center" },
+  stamp: {
+    alignItems: "center",
+    paddingVertical: 18,
+    paddingHorizontal: 34,
+    borderRadius: 28,
+    borderWidth: 4,
+    borderBottomWidth: 12,
+    borderColor: colors.ink,
+  },
+  icon: { fontFamily: fonts.bold, fontSize: 84, lineHeight: 92, color: colors.ink },
+  text: { fontFamily: fonts.bold, fontSize: 30, color: colors.ink },
+});
+
+// ---------- answer timer ----------
+
+/**
+ * The big countdown the buzzing team sees instead of its buzzer. Pulses in
+ * the last seconds; at 0 it stays put — the host decides, not the clock.
+ */
+export function BigTimer({ seconds, size, caption }: { seconds: number; size: number; caption: string }) {
+  const pulse = useRef(new Animated.Value(1)).current;
+  const urgent = seconds > 0 && seconds <= 3;
+  useEffect(() => {
+    if (!urgent) return;
+    pulse.setValue(1.08);
+    Animated.spring(pulse, { toValue: 1, friction: 3, tension: 160, useNativeDriver: true }).start();
+  }, [seconds, urgent, pulse]);
+  return (
+    <Animated.View
+      style={[
+        buzzerStyles.button,
+        { width: size, height: size, borderRadius: size / 2, backgroundColor: colors.card, transform: [{ scale: pulse }] },
+      ]}
+    >
+      <Text style={[buzzerStyles.labelDark, { fontFamily: fonts.bold, fontSize: size * 0.42, lineHeight: size * 0.5 }]}>
+        {seconds}
+      </Text>
+      <Text style={[buzzerStyles.sublabel, { textAlign: "center", paddingHorizontal: size * 0.12 }]}>{caption}</Text>
+    </Animated.View>
+  );
+}
+
 // ---------- the buzzer ----------
 
 export type BuzzerLook = "ready" | "disabled" | "mine" | "locked";

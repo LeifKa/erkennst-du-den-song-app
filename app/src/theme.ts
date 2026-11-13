@@ -33,6 +33,27 @@ export function teamColor(index: number): string {
   return teamColors[index % teamColors.length];
 }
 
+/**
+ * Answer countdown color: green while there is plenty of time, yellow in
+ * the middle, red at the end (and it stays red at 0).
+ * `fraction` = remaining / total, 1 → 0.
+ */
+export function answerColor(fraction: number): string {
+  const f = Math.min(1, Math.max(0, fraction));
+  const green: Rgb = [52, 209, 160];
+  const yellow: Rgb = [255, 200, 74];
+  const red: Rgb = [255, 107, 107];
+  return f > 0.5 ? mix(yellow, green, (f - 0.5) * 2) : mix(red, yellow, f * 2);
+}
+
+type Rgb = [number, number, number];
+
+/** Linear blend from a (t = 0) to b (t = 1). */
+function mix(a: Rgb, b: Rgb, t: number): string {
+  const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+}
+
 export const fonts = {
   regular: "Fredoka_400Regular",
   medium: "Fredoka_500Medium",

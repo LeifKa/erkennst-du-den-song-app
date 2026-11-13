@@ -24,14 +24,17 @@ export function Screen({
   children,
   scroll = true,
   footer,
+  background,
 }: {
   children: ReactNode;
   scroll?: boolean;
   /** Pinned below the scroll area (main action buttons). */
   footer?: ReactNode;
+  /** Replaces the paper background (e.g. the answer countdown color). */
+  background?: string;
 }) {
   return (
-    <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
+    <SafeAreaView style={[styles.screen, background ? { backgroundColor: background } : null]} edges={["top", "bottom"]}>
       <Notes />
       {scroll ? (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

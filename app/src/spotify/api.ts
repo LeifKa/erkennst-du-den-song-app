@@ -161,6 +161,17 @@ export class SpotifyApi {
   async resume(deviceId: string): Promise<void> {
     await this.call("PUT", `/me/player/play?device_id=${deviceId}`);
   }
+
+  async seek(deviceId: string, positionMs: number): Promise<void> {
+    await this.call("PUT", `/me/player/seek?device_id=${deviceId}&position_ms=${Math.max(0, Math.round(positionMs))}`);
+  }
+
+  /** What Spotify is playing right now (null if nothing). */
+  async playbackState(): Promise<{ uri: string | null; positionMs: number; isPlaying: boolean } | null> {
+    const res = await this.call<any>("GET", "/me/player");
+    if (!res) return null;
+    return { uri: res.item?.uri ?? null, positionMs: res.progress_ms ?? 0, isPlaying: !!res.is_playing };
+  }
 }
 
 function toTrack(t: any): Track | null {

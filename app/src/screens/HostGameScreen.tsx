@@ -1,17 +1,29 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Alert, BackHandler, StyleSheet, Text, View } from "react-native";
-import { Confetti, PopIn } from "../effects";
+import { Confetti, JudgmentFlash, PopIn, type FlashKind } from "../effects";
 import type { RoundPhase } from "../engine/protocol";
 import { useGameConnection, useGameEvents } from "../GameConnection";
 import { useMusic } from "../host/Music";
+import { PlaybackBar } from "../host/PlaybackBar";
 import type { ScreenProps } from "../navigation";
 import { playSfx } from "../sound";
-import { NoDeviceError, type Track } from "../spotify/api";
-import { colors, fonts, space, teamColor } from "../theme";
-import { useCountdown } from "../useCountdown";
+import { NoDeviceError } from "../spotify/api";
+import { answerColor, colors, fonts, space } from "../theme";
+import { useAnswerTimer } from "../useCountdown";
 import { Body, Button, Card, ErrorText, Row, Screen, TeamDot } from "../ui";
 import { ConnectionBanner, RoundCounter, Scoreboard, SongCard } from "./parts";
+
+/** After "wrong" the stamp animation runs first, then the music goes on. */
+const RESUME_DELAY_MS = 1300;
+
+// The host's game screen. A round with Spotify:
+//   1. line up a song (random from the pool, or hand-picked) — only the host sees it,
+//   2. press Play: the music starts and the buzzers open (round:start),
+//   3. play/pause/seek as you like; on a buzz the music pauses by itself,
+//   4. judge right/wrong whenever you want (the countdown is only a hint);
+//      after "wrong" the music continues by itself, undo fixes a misclick.
+// Without Spotify the host plays music from anywhere and just opens the buzzers.
 
 export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
   useKeepAwake();
@@ -21,11 +33,13 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
   const [error, setError] = useState<string | null>(null);
   const [needsSpotifyApp, setNeedsSpotifyApp] = useState(false);
   const [confetti, setConfetti] = useState(0);
-  const countdown = useCountdown(lobby?.round.answerRemainingMs ?? null);
+  const [flash, setFlash] = useState<{ kind: FlashKind; id: number } | null>(null);
+  const timer = useAnswerTimer(lobby?.round.answerRemainingMs ?? null, (lobby?.settings.answerTimeSec ?? 0) * 1000);
   const phase = lobby?.round.phase;
   const prevPhase = useRef<RoundPhase | undefined>(phase);
-  const retryTrack = useRef<Track | null>(null);
-  const spotifyActive = !!music.source;
+  /** Was the music playing when the buzz paused it? Only then resume it afterwards. */
+  const pausedByBuzz = useRef(false);
+  const spotifyActive = !!music.source || !!music.queued || !!music.current;
 
   // Back button would leave the game by accident — ask first.
   useEffect(() => {
@@ -36,20 +50,36 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
     return () => sub.remove();
   }, []);
 
-  // The music follows the round: pause while someone answers, continue when
-  // the buzzers reopen, and keep playing for the reveal.
+  // The music follows the round: pause while a team answers, continue when
+  // the buzzers reopen (after the stamp), and keep playing for the reveal.
   useEffect(() => {
     const prev = prevPhase.current;
     prevPhase.current = phase;
     if (!spotifyActive || prev === phase) return;
-    if (phase === "answering") music.pause();
-    else if (prev === "answering" && (phase === "open" || phase === "resolved")) music.resume();
+    if (phase === "answering") {
+      // Only set, never cleared here: after an undo within the resume delay
+      // the music is still paused by the earlier buzz and must come back later.
+      if (music.playback?.playing) {
+        pausedByBuzz.current = true;
+        music.pause();
+      }
+      return;
+    }
+    if (prev === "answering" && (phase === "open" || phase === "resolved") && pausedByBuzz.current) {
+      const t = setTimeout(() => {
+        pausedByBuzz.current = false;
+        music.resume();
+      }, RESUME_DELAY_MS);
+      return () => clearTimeout(t);
+    }
   }, [phase]);
 
   useGameEvents((msg) => {
     // Host phone hangs on the Bluetooth speaker: effects here are heard by everyone.
     if (msg.t === "buzzed") playSfx("buzz");
+    if (msg.t === "undone") setFlash((f) => ({ kind: "undone", id: (f?.id ?? 0) + 1 }));
     if (msg.t === "result") {
+      setFlash((f) => ({ kind: msg.result.outcome, id: (f?.id ?? 0) + 1 }));
       if (msg.result.outcome === "correct") {
         playSfx("correct");
         setConfetti((c) => c + 1);
@@ -59,8 +89,8 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
 
   if (!lobby) return null;
   const { round, settings } = lobby;
-  const decided = lobby.decided; // win condition reached: no more songs
   const running = round.phase === "open" || round.phase === "answering";
+  const betweenRounds = !running && !lobby.decided;
   const buzzTeam = lobby.teams.find((t) => t.id === round.buzzer?.teamId);
 
   function confirmFinish() {
@@ -82,30 +112,30 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
     }
   }
 
-  function nextRound() {
+  /** Play the lined-up song and open the buzzers. Music first: if Spotify can't play, no round opens. */
+  function playAndOpen() {
     act(async () => {
       setNeedsSpotifyApp(false);
       if (!spotifyActive) {
         await request({ t: "round:start", song: null });
         return;
       }
-      // Music first, buzzers second: if Spotify can't play, the round
-      // doesn't open and the same song is tried again next time.
-      const track = retryTrack.current ?? music.takeNext();
-      if (!track) throw new Error("Keine Songs mehr in der Playlist — wähle neue Musik.");
       try {
-        await music.play(track);
+        const track = await music.playQueued();
+        await request({
+          t: "round:start",
+          song: { title: track.title, artist: track.artist, coverUrl: track.coverUrl },
+        });
       } catch (e) {
-        retryTrack.current = track;
         if (e instanceof NoDeviceError) setNeedsSpotifyApp(true);
         throw e;
       }
-      retryTrack.current = null;
-      await request({
-        t: "round:start",
-        song: { title: track.title, artist: track.artist, coverUrl: track.coverUrl },
-      });
     });
+  }
+
+  function lineUpRandom() {
+    setError(null);
+    if (!music.queueRandom()) setError("Keine Songs mehr im Pool — wähle neue Musik.");
   }
 
   const judge = (points: number) => act(() => request({ t: "round:judge", points }));
@@ -120,16 +150,14 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
               <JudgeButtons scoring={settings.scoring} onJudge={judge} busy={busy} />
             ) : running ? (
               <Button title="Auflösen / Überspringen" icon="⏭" variant="secondary" onPress={() => act(() => request({ t: "round:skip" }))} busy={busy} />
-            ) : decided ? (
+            ) : lobby.decided ? (
               <Button title="Zur Siegerehrung" icon="🏆" size="lg" onPress={() => act(() => request({ t: "game:finish" }))} busy={busy} />
+            ) : !spotifyActive ? (
+              <Button title={round.number === 0 ? "Erste Runde starten" : "Nächste Runde starten"} icon="▶" size="lg" onPress={playAndOpen} busy={busy} />
+            ) : music.queued ? (
+              <Button title="Abspielen — Buzzer gehen auf" icon="▶" size="lg" onPress={playAndOpen} busy={busy} />
             ) : (
-              <Button
-                title={round.number === 0 ? "Erster Song!" : "Nächster Song"}
-                icon="▶"
-                size="lg"
-                onPress={nextRound}
-                busy={busy}
-              />
+              <Button title={round.number === 0 ? "Ersten Song auslosen" : "Nächsten Song auslosen"} icon="🎲" size="lg" onPress={lineUpRandom} disabled={music.remaining === 0} />
             )}
             {round.canUndo && (
               <Button
@@ -147,44 +175,49 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
       >
         <Row style={styles.top}>
           <RoundCounter lobby={lobby} />
-          {spotifyActive && <Text style={styles.remaining}>{music.remaining} Songs übrig</Text>}
+          {music.source && <Text style={styles.remaining}>{music.remaining} Songs im Pool</Text>}
         </Row>
 
         <PhaseCard
           phase={round.phase}
           buzzerName={round.buzzer?.name}
           teamColorIndex={buzzTeam?.color}
-          countdown={countdown}
+          seconds={timer?.seconds ?? null}
+          fraction={timer?.fraction ?? 1}
           winner={lobby.teams.find((t) => t.id === lobby.history.at(-1)?.winnerTeamId)?.name}
+          decided={lobby.decided}
         />
 
-        {spotifyActive && music.current && round.phase !== "idle" && (
+        {/* Running or just resolved: the song of this round, with the player controls. */}
+        {spotifyActive && music.current && round.phase !== "idle" && !(betweenRounds && music.queued) && (
           <PopIn key={music.current.uri}>
             <SongCard
               song={music.current}
-              caption={round.phase === "resolved" ? "Auflösung" : "Nur für dich sichtbar 🤫"}
+              caption={round.phase === "resolved" ? "Auflösung" : "Läuft gerade — nur für dich sichtbar 🤫"}
             />
           </PopIn>
         )}
-        {!spotifyActive && round.phase === "idle" && (
-          <Body muted>Ohne Spotify: Spiel den Song selbst ab und tippe dann auf „Erster Song!“.</Body>
+        {spotifyActive && music.playback && (running || round.phase === "resolved") && <PlaybackBar />}
+
+        {/* Between rounds: the lined-up song, only the host sees it. */}
+        {betweenRounds && music.queued && (
+          <PopIn key={music.queued.uri}>
+            <SongCard song={music.queued} caption="Als Nächstes — nur für dich sichtbar 🤫" />
+            <Button title="Anderen Song auslosen" icon="🎲" size="sm" variant="secondary" onPress={lineUpRandom} />
+          </PopIn>
         )}
-        {spotifyActive && running && (
-          <Row>
-            <Button title="Pause" icon="⏸" size="sm" variant="secondary" style={styles.flex} onPress={music.pause} />
-            <Button title="Weiter" icon="▶" size="sm" variant="secondary" style={styles.flex} onPress={music.resume} />
-          </Row>
+        {!spotifyActive && round.phase !== "open" && round.phase !== "answering" && (
+          <Body muted>Ohne Spotify: Spiel den Song selbst ab und öffne dann die Buzzer.</Body>
         )}
 
         <Scoreboard lobby={lobby} highlightTeamId={round.phase === "answering" ? round.buzzer?.teamId : null} />
 
         <ErrorText>{error ?? music.error}</ErrorText>
         {needsSpotifyApp && <Button title="Spotify öffnen" size="sm" variant="secondary" onPress={music.openSpotifyApp} />}
-        {!running && (
-          <Button title="Musik ändern" variant="ghost" onPress={() => navigation.navigate("MusicSource")} />
-        )}
+        {!running && <Button title="Musik ändern" variant="ghost" onPress={() => navigation.navigate("MusicSource")} />}
       </Screen>
       <Confetti trigger={confetti} />
+      <JudgmentFlash flash={flash} />
     </>
   );
 }
@@ -193,21 +226,33 @@ function PhaseCard({
   phase,
   buzzerName,
   teamColorIndex,
-  countdown,
+  seconds,
+  fraction,
   winner,
+  decided,
 }: {
   phase: RoundPhase;
   buzzerName?: string;
   teamColorIndex?: number;
-  countdown: number | null;
+  seconds: number | null;
+  fraction: number;
   winner?: string;
+  decided: boolean;
 }) {
+  if (decided && phase !== "open" && phase !== "answering") {
+    return (
+      <Card color={colors.yellow}>
+        <Text style={styles.big}>Entschieden! 🏆</Text>
+        <Body>Ein Team hat das Ziel erreicht. Ab zur Siegerehrung — oder nimm die letzte Bewertung zurück.</Body>
+      </Card>
+    );
+  }
   switch (phase) {
     case "idle":
       return (
         <Card color={colors.yellow}>
           <Text style={styles.big}>Bereit? 🎶</Text>
-          <Body>Alle Buzzer sind scharf, sobald du den ersten Song startest.</Body>
+          <Body>Lose einen Song aus. Die Buzzer gehen auf, sobald du ihn abspielst.</Body>
         </Card>
       );
     case "open":
@@ -219,17 +264,15 @@ function PhaseCard({
       );
     case "answering":
       return (
-        <Card color={teamColorIndex !== undefined ? teamColor(teamColorIndex) + "55" : colors.card}>
+        <Card color={answerColor(fraction)}>
           <Row>
             {teamColorIndex !== undefined && <TeamDot color={teamColorIndex} size={22} />}
             <Text style={[styles.big, styles.flex]} numberOfLines={1}>
               {buzzerName}
             </Text>
-            <Text style={styles.countdown}>{countdown ?? ""}</Text>
+            <Text style={styles.countdown}>{seconds ?? ""}</Text>
           </Row>
-          <Body>
-            {countdown === 0 ? "Zeit um — du entscheidest trotzdem." : "Antwort anhören und bewerten."}
-          </Body>
+          <Body>{seconds === 0 ? "Zeit um — du entscheidest trotzdem." : "Antwort anhören und bewerten."}</Body>
         </Card>
       );
     case "resolved":
