@@ -14,6 +14,16 @@ export interface FoundLobby {
   port: number;
 }
 
+/**
+ * The lobby with this code among the found ones. Codes are unique per host,
+ * but two hosts in one WiFi could draw the same one — then the newest
+ * announcement wins (the old lobby is most likely a leftover anyway).
+ */
+export function findLobby(lobbies: FoundLobby[], code: string): FoundLobby | null {
+  const wanted = code.trim().toUpperCase();
+  return lobbies.filter((l) => l.code === wanted).at(-1) ?? null;
+}
+
 export function useLobbyBrowser(enabled: boolean): { lobbies: FoundLobby[]; available: boolean; error: string | null } {
   const [lobbies, setLobbies] = useState<FoundLobby[]>([]);
   const [error, setError] = useState<string | null>(null);

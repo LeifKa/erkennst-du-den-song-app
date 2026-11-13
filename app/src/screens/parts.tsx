@@ -17,13 +17,50 @@ export function teamsByScore(lobby: LobbyState): Team[] {
   return [...lobby.teams].sort((a, b) => b.score - a.score);
 }
 
-/** The game settings as short labels (shown to teams, read-only). */
-export function settingsLabels(settings: Settings): string[] {
-  return [
-    settings.winMode === "points" ? `🏁 ${settings.targetPoints} Punkte zum Sieg` : `🏁 ${settings.totalRounds} Runden`,
-    `⏱ ${settings.answerTimeSec} s Antwortzeit`,
-    `✅ ${SCORING_LABEL[settings.scoring]}`,
+const SCORING_SHORT: Record<Settings["scoring"], string> = {
+  either: "Titel oder Interpret",
+  both: "Titel + Interpret",
+  split: "Je Teil 1 Punkt",
+};
+
+const SCORING_HINT: Record<Settings["scoring"], string> = {
+  either: "Titel oder Interpret richtig = 1 Punkt",
+  both: "Nur Titel und Interpret zusammen = 1 Punkt",
+  split: "Titel und Interpret bringen je 1 Punkt",
+};
+
+/** The game settings at a glance, read-only (team lobby). */
+export function SettingsOverview({ settings }: { settings: Settings }) {
+  const tiles = [
+    settings.winMode === "points"
+      ? { icon: "🏁", value: `${settings.targetPoints}`, caption: "Punkte zum Sieg", color: colors.yellow }
+      : { icon: "🏁", value: `${settings.totalRounds}`, caption: "Runden", color: colors.yellow },
+    { icon: "⏱", value: `${settings.answerTimeSec} s`, caption: "zum Antworten", color: colors.sky },
+    { icon: "🎯", value: SCORING_SHORT[settings.scoring], caption: "zählt", color: colors.mint, small: true },
   ];
+  return (
+    <Card style={styles.overview}>
+      <View style={styles.tiles}>
+        {tiles.map((tile) => (
+          <View key={tile.caption} style={[styles.tile, { backgroundColor: tile.color + "40" }]}>
+            <Text style={styles.tileIcon}>{tile.icon}</Text>
+            <View style={styles.tileValueBox}>
+              <Text style={[styles.tileValue, tile.small && styles.tileValueSmall]} numberOfLines={2}>
+                {tile.value}
+              </Text>
+            </View>
+            <Text style={styles.tileCaption}>{tile.caption}</Text>
+          </View>
+        ))}
+      </View>
+      <Text style={styles.hint}>
+        {settings.winMode === "points"
+          ? `Das erste Team mit ${settings.targetPoints} Punkten gewinnt.`
+          : `Nach ${settings.totalRounds} Runden gewinnt das Team mit den meisten Punkten.`}{" "}
+        {SCORING_HINT[settings.scoring]}. Nur der Host kann das ändern.
+      </Text>
+    </Card>
+  );
 }
 
 /** Compact list of teams with scores. */
@@ -145,6 +182,24 @@ const styles = StyleSheet.create({
   lockedName: { color: colors.muted, textDecorationLine: "line-through" },
   score: { fontFamily: fonts.bold, fontSize: 20, color: colors.ink },
   teamCard: { gap: 6 },
+  overview: { gap: space.md },
+  tiles: { flexDirection: "row", gap: space.sm },
+  tile: {
+    flex: 1,
+    alignItems: "center",
+    gap: 2,
+    paddingVertical: space.sm + 2,
+    paddingHorizontal: 4,
+    borderRadius: radius.md,
+    borderWidth: 2,
+    borderColor: colors.ink,
+  },
+  tileIcon: { fontSize: 22 },
+  tileValue: { fontFamily: fonts.bold, fontSize: 26, color: colors.ink, textAlign: "center" },
+  tileValueBox: { minHeight: 40, justifyContent: "center" },
+  tileValueSmall: { fontSize: 15, lineHeight: 19 },
+  tileCaption: { fontFamily: fonts.medium, fontSize: 12, color: colors.muted, textAlign: "center" },
+  hint: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, lineHeight: 19 },
   teamCardName: { flex: 1, fontFamily: fonts.bold, fontSize: 19, color: colors.ink },
   song: { flexDirection: "row", alignItems: "center", gap: space.md },
   cover: { width: 76, height: 76, borderRadius: radius.sm, borderWidth: 2, borderColor: colors.ink },

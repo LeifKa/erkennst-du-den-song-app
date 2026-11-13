@@ -174,7 +174,7 @@ Abgespielt wird weiterhin in der Spotify-App im Hintergrund, die Bedienung passi
 Alle Fragen zum Konzept sind geklärt. Geplante Reihenfolge, weil die späteren Schritte auf den früheren aufbauen:
 
 1. ✅ **Engine:** ein Gerät = ein Team, Timer ohne Folgen, Buzzer öffnen erst mit Play, Rückgängig, Ready-Status, Siegbedingung (Punkteziel/Rundenzahl). Dazu die Tests anpassen. Die Screens sind so weit nachgezogen, dass alles funktioniert (Teamname beim Beitreten, Bereit-Button, Rückgängig, Siegbedingung in den Einstellungen), aber noch ohne das neue Design.
-2. **Beitreten und Wartelobby:** Teamname statt Spielername, Code-Eingabe ohne IP (mDNS), Ready-Button, Einstellungen als Info-Karte für Teams.
+2. ✅ **Beitreten und Wartelobby:** Teamname statt Spielername, Code-Eingabe ohne IP (mDNS), Ready-Button, Einstellungen als Info-Karte für Teams.
 3. **Spielablauf-Screens:** Buzzer-Screen mit großem/kleinem Timer und Farbverlauf, Host-Screen mit getrenntem Song-Wählen und Play, Pause/Slider, Rückgängig.
 4. **Spotify-Auswahl in der App:** Playlists, Lieblingssongs und Suche durchblättern, einzelnen Song wählen.
 5. **Spielende:** Siegesanimation, „Weiter“ für alle, zurück in die Wartelobby.

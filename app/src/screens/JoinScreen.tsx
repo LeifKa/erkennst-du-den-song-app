@@ -1,33 +1,47 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { useLobbyBrowser, type FoundLobby } from "../discovery";
+import { findLobby, useLobbyBrowser, type FoundLobby } from "../discovery";
 import { useGameConnection } from "../GameConnection";
 import type { JoinTarget } from "../links";
 import type { ScreenProps } from "../navigation";
 import { loadName, loadServerAddress, saveName, saveServerAddress } from "../storage";
+import { randomTeamName } from "../teamNames";
 import { border, colors, fonts, radius, space } from "../theme";
 import { Body, Button, Card, ErrorText, Input, Label, Row, Screen } from "../ui";
 
 const CODE_LENGTH = 4;
+/** How long to wait for the lobby with the typed code to show up via mDNS. */
+const SEARCH_TIMEOUT_MS = 6000;
+
+// Joining as a team (this device = one team). Three ways in:
+//  1. type the 4-letter code: the app looks the lobby up in the WiFi (mDNS),
+//     so nobody has to know an IP address,
+//  2. scan the host's QR code,
+//  3. tap a lobby found nearby.
+// Fallback for Expo Go (no mDNS) or networks that block multicast: the
+// host's address is typed in by hand.
 
 export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
   const { join } = useGameConnection();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [address, setAddress] = useState("");
-  const [manual, setManual] = useState(false);
+  const [showAddress, setShowAddress] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The code we are currently looking for in the network. */
+  const [searching, setSearching] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { lobbies, available } = useLobbyBrowser(true);
   const target = route.params?.target;
   const autoJoined = useRef<JoinTarget | null>(null);
+  const needsAddress = !available || showAddress;
 
   useEffect(() => {
     loadName().then(setName);
     loadServerAddress().then(setAddress);
   }, []);
 
-  // Coming from a QR code / link: join right away if we know the player's name.
+  // Coming from a QR code / link: join right away if we know the team name.
   useEffect(() => {
     if (!target || autoJoined.current === target) return;
     autoJoined.current = target;
@@ -35,17 +49,44 @@ export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
     setAddress(`${target.host}:${target.port}`);
     loadName().then((n) => {
       if (n.trim()) doJoin(`${target.host}:${target.port}`, target.code, n);
-      else setError("Gib noch euren Teamnamen ein und tippe auf Beitreten.");
+      else setError("Gebt noch euren Teamnamen ein und tippt auf Beitreten.");
     });
   }, [target]);
 
-  async function doJoin(addr: string, lobbyCode: string, playerName = name) {
-    const trimmed = playerName.trim();
+  // Code search: join as soon as the lobby appears in the scan results ...
+  useEffect(() => {
+    if (!searching) return;
+    const hit = findLobby(lobbies, searching);
+    if (!hit) return;
+    setSearching(null);
+    doJoin(`${hit.host}:${hit.port}`, hit.code);
+  }, [searching, lobbies]);
+
+  // ... or give up after a while and offer the address field.
+  useEffect(() => {
+    if (!searching) return;
+    const timer = setTimeout(() => {
+      setSearching(null);
+      setBusy(false);
+      setShowAddress(true);
+      setError(`Lobby ${searching} nicht gefunden. Seid ihr im selben WLAN wie der Host? Sonst gebt unten seine Adresse ein.`);
+    }, SEARCH_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [searching]);
+
+  function checkName(teamName: string): string | null {
+    const trimmed = teamName.trim();
     if (!trimmed) {
-      setError("Bitte gib zuerst euren Teamnamen ein");
-      return;
+      setError("Gebt zuerst euren Teamnamen ein");
+      return null;
     }
     saveName(trimmed);
+    return trimmed;
+  }
+
+  async function doJoin(addr: string, lobbyCode: string, teamName = name) {
+    const trimmed = checkName(teamName);
+    if (!trimmed) return;
     setBusy(true);
     setError(null);
     try {
@@ -58,73 +99,115 @@ export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
     }
   }
 
-  function onManualJoin() {
-    saveServerAddress(address.trim());
-    doJoin(address.trim(), code);
+  function onJoinWithCode() {
+    if (!checkName(name)) return;
+    setError(null);
+    if (needsAddress && address.trim()) {
+      saveServerAddress(address.trim());
+      doJoin(address.trim(), code);
+      return;
+    }
+    if (!available) {
+      setError("Ohne automatische Suche braucht ihr zusätzlich die Adresse des Hosts (steht unter seinem QR-Code).");
+      return;
+    }
+    // Already found? Then no need to wait for the scan.
+    const hit = findLobby(lobbies, code);
+    if (hit) doJoin(`${hit.host}:${hit.port}`, hit.code);
+    else {
+      setBusy(true);
+      setSearching(code);
+    }
   }
+
+  const canJoin = code.length === CODE_LENGTH && !busy && (!needsAddress || !!address.trim() || available);
 
   return (
     <Screen>
-      <Label>Euer Teamname</Label>
-      <Input value={name} onChangeText={setName} placeholder="z. B. Die Füchse" autoCorrect={false} maxLength={24} />
+      <Card color={colors.yellow + "55"}>
+        <Label>Euer Teamname</Label>
+        <Row>
+          <Input
+            style={styles.flex}
+            value={name}
+            onChangeText={setName}
+            placeholder="z. B. Die Füchse"
+            autoCorrect={false}
+            maxLength={24}
+          />
+          <Pressable
+            onPress={() => setName(randomTeamName())}
+            style={({ pressed }) => [styles.dice, pressed && styles.dicePressed]}
+            accessibilityLabel="Zufälligen Teamnamen vorschlagen"
+          >
+            <Text style={styles.diceText}>🎲</Text>
+          </Pressable>
+        </Row>
+        <Body muted style={styles.small}>
+          Ein Handy pro Team — setzt euch zusammen und teilt es euch.
+        </Body>
+      </Card>
 
-      <Row style={styles.sectionHead}>
-        <Label>Lobbys in der Nähe</Label>
-        {available && <ActivityIndicator size="small" color={colors.muted} />}
-      </Row>
-      {!available ? (
-        <Card color={colors.faint}>
-          <Body muted>
-            Automatische Suche gibt es nur im Development Build. Scanne den QR-Code des Hosts oder gib den Code
-            manuell ein.
-          </Body>
-        </Card>
-      ) : lobbies.length === 0 ? (
-        <Body muted>Suche läuft … Der Host muss im selben WLAN sein.</Body>
-      ) : (
-        lobbies.map((l) => (
-          <LobbyRow key={l.name} lobby={l} disabled={busy} onPress={() => doJoin(`${l.host}:${l.port}`, l.code)} />
-        ))
-      )}
+      <Card>
+        <Label>Lobby-Code</Label>
+        <Input
+          big
+          value={code}
+          onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          maxLength={CODE_LENGTH}
+          placeholder="ABCD"
+          onSubmitEditing={() => canJoin && onJoinWithCode()}
+        />
+        {needsAddress && (
+          <>
+            <Label>Adresse des Hosts</Label>
+            <Input
+              value={address}
+              onChangeText={setAddress}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              placeholder="192.168.0.42:3000"
+            />
+            {!available && (
+              <Body muted style={styles.small}>
+                Automatische Suche gibt es nur im Development Build. Die Adresse steht beim Host unter dem QR-Code.
+              </Body>
+            )}
+          </>
+        )}
+        <Button
+          title={searching ? `Suche Lobby ${searching} …` : "Beitreten"}
+          icon={searching ? undefined : "🚪"}
+          onPress={onJoinWithCode}
+          busy={busy}
+          disabled={!canJoin}
+        />
+      </Card>
 
       <Button title="QR-Code scannen" icon="📷" variant="secondary" onPress={() => navigation.navigate("Scan")} />
 
-      <Button
-        title={manual ? "Manuelle Eingabe ausblenden" : "Code manuell eingeben"}
-        variant="ghost"
-        onPress={() => setManual(!manual)}
-      />
-      {manual && (
-        <Card>
-          <Label>Lobby-Code</Label>
-          <Input
-            big
-            value={code}
-            onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            maxLength={CODE_LENGTH}
-            placeholder="ABCD"
-          />
-          <Label>Adresse des Hosts</Label>
-          <Input
-            value={address}
-            onChangeText={setAddress}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            placeholder="192.168.0.42:3000"
-          />
-          <Button
-            title="Beitreten"
-            onPress={onManualJoin}
-            busy={busy}
-            disabled={code.length !== CODE_LENGTH || !address.trim()}
-          />
-        </Card>
+      {available && (
+        <>
+          <Row style={styles.sectionHead}>
+            <Label>Lobbys in der Nähe</Label>
+            <ActivityIndicator size="small" color={colors.muted} />
+          </Row>
+          {lobbies.length === 0 ? (
+            <Body muted>Suche läuft … Der Host muss im selben WLAN sein.</Body>
+          ) : (
+            lobbies.map((l) => (
+              <LobbyRow key={l.name} lobby={l} disabled={busy} onPress={() => doJoin(`${l.host}:${l.port}`, l.code)} />
+            ))
+          )}
+          {!showAddress && (
+            <Button title="Lobby wird nicht gefunden? Adresse eingeben" variant="ghost" onPress={() => setShowAddress(true)} />
+          )}
+        </>
       )}
 
-      {busy && !manual && <ActivityIndicator color={colors.primary} />}
       <ErrorText>{error}</ErrorText>
     </Screen>
   );
@@ -151,7 +234,21 @@ function LobbyRow({ lobby, onPress, disabled }: { lobby: FoundLobby; onPress(): 
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  small: { fontSize: 14 },
   sectionHead: { justifyContent: "space-between", marginTop: space.sm },
+  dice: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.md,
+    borderWidth: border.width,
+    borderBottomWidth: border.edge,
+    borderColor: colors.ink,
+    backgroundColor: colors.card,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dicePressed: { borderBottomWidth: border.width, marginTop: border.edge - border.width },
+  diceText: { fontSize: 26 },
   lobby: {
     flexDirection: "row",
     alignItems: "center",
