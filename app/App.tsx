@@ -26,6 +26,7 @@ import { HostGameScreen } from "./src/screens/HostGameScreen";
 import { HostLobbyScreen } from "./src/screens/HostLobbyScreen";
 import { JoinScreen } from "./src/screens/JoinScreen";
 import { MusicSourceScreen } from "./src/screens/MusicSourceScreen";
+import { MusicTracksScreen } from "./src/screens/MusicTracksScreen";
 import { PlayerLobbyScreen } from "./src/screens/PlayerLobbyScreen";
 import { ResultsScreen } from "./src/screens/ResultsScreen";
 import { ScanScreen } from "./src/screens/ScanScreen";
@@ -89,6 +90,7 @@ function RootNavigator() {
         {lobby.phase === "playing" && <Stack.Screen name="HostGame" component={HostGameScreen} options={{ title: "Spielleitung" }} />}
         {lobby.phase === "finished" && <Stack.Screen name="Results" component={ResultsScreen} options={{ headerShown: false }} />}
         <Stack.Screen name="MusicSource" component={MusicSourceScreen} options={{ title: "Musik wählen" }} />
+        <Stack.Screen name="MusicTracks" component={MusicTracksScreen} options={{ title: "Songs" }} />
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: "Einstellungen" }} />
       </Stack.Navigator>
     );

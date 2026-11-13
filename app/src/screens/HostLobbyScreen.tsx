@@ -121,16 +121,17 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
         {lobby.teams.length > 0 && <Body muted style={styles.hint}>Lange auf ein Team drücken, um es zu entfernen.</Body>}
 
         <Heading>Musik</Heading>
-        <Card color={music.source ? colors.mint + "40" : colors.card}>
+        <Card color={music.source || music.queued ? colors.mint + "40" : colors.card}>
           <Body>
             {music.source
-              ? `🎧 ${music.source.label} · ${music.source.tracks.length} Songs`
+              ? `🎲 Zufalls-Pool: ${music.source.label} · ${music.source.tracks.length} Songs`
               : music.loggedIn
-                ? "Noch keine Playlist gewählt"
+                ? "Noch keine Musik gewählt — du kannst auch während des Spiels Songs einzeln aussuchen."
                 : "Ohne Spotify: Du spielst die Songs selbst ab und startest Runden per Knopf."}
+            {music.queued ? `\n▶ Erster Song: ${music.queued.title} — ${music.queued.artist}` : ""}
           </Body>
           <Button
-            title={music.source ? "Andere Musik wählen" : "Musik wählen"}
+            title={music.source || music.queued ? "Musik ändern" : "Musik wählen"}
             size="sm"
             variant="secondary"
             onPress={() => navigation.navigate("MusicSource")}

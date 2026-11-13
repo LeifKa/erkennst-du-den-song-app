@@ -45,6 +45,8 @@ interface Music {
   /** The song of the running round. */
   current: Track | null;
   playback: Playback | null;
+  /** Songs already played since the app started (marked in the song lists). */
+  played: ReadonlySet<string>;
   startMode: StartMode;
   error: string | null;
   /** Re-reads client id and login state (after changing settings). */
@@ -81,6 +83,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const [queued, setQueued] = useState<Track | null>(null);
   const [current, setCurrent] = useState<Track | null>(null);
   const [playback, setPlayback] = useState<Playback | null>(null);
+  const [played, setPlayed] = useState<ReadonlySet<string>>(new Set());
   const [startMode, setStartModeState] = useState<StartMode>("random");
   const [error, setError] = useState<string | null>(null);
   const deviceRef = useRef<string | null>(null);
@@ -134,11 +137,17 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }
 
   function queueRandom(): Track | null {
-    if (!source || positionRef.current >= source.tracks.length) return null;
-    const track = source.tracks[positionRef.current++];
+    if (!source) return null;
+    // Skip songs that were already played (e.g. hand-picked from the same playlist).
+    while (positionRef.current < source.tracks.length) {
+      const track = source.tracks[positionRef.current++];
+      if (played.has(track.uri) || track.uri === queued?.uri) continue;
+      setPosition(positionRef.current);
+      setQueued(track);
+      return track;
+    }
     setPosition(positionRef.current);
-    setQueued(track);
-    return track;
+    return null;
   }
 
   function queue(track: Track | null) {
@@ -200,6 +209,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     }
     setCurrent(track);
     setQueued(null);
+    setPlayed((prev) => new Set(prev).add(track.uri));
     setError(null);
     updatePlayback({ positionMs, at: Date.now(), playing: true, durationMs: track.durationMs });
     scheduleSync();
@@ -255,6 +265,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         queued,
         current,
         playback,
+        played,
         startMode,
         error,
         refresh,

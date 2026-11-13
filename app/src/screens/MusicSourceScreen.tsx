@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useMusic } from "../host/Music";
-import type { ScreenProps } from "../navigation";
-import type { Playlist, Track } from "../spotify/api";
+import type { ScreenProps, TrackList } from "../navigation";
+import type { Playlist } from "../spotify/api";
 import { border, colors, fonts, radius, space } from "../theme";
 import { Body, Button, Card, ErrorText, Heading, Input, Label, Row, Screen, Segmented } from "../ui";
 
@@ -23,11 +23,14 @@ const PRESETS: { label: string; query: string }[] = [
   { label: "Disney", query: "genre:disney" },
 ];
 
+// Music browser of the host: own playlists, liked songs, quick picks and
+// search. Each opens the song list (MusicTracks), where the host picks a
+// single song or takes the whole list as the random pool.
+
 export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
   const music = useMusic();
   const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,19 +45,13 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
       .catch((e: Error) => setError(e.message));
   }, [music.loggedIn, music.clientId]);
 
-  async function choose(label: string, load: () => Promise<Track[]>) {
-    setLoading(label);
-    setError(null);
-    try {
-      const tracks = await load();
-      if (tracks.length === 0) throw new Error("Keine abspielbaren Songs gefunden");
-      music.setSource({ label, tracks });
-      navigation.goBack();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(null);
-    }
+  function open(list: TrackList) {
+    navigation.navigate("MusicTracks", { list });
+  }
+
+  function search() {
+    const q = query.trim();
+    if (q) open({ kind: "search", label: `Suche: ${q}`, query: q });
   }
 
   async function onLogin() {
@@ -77,7 +74,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
           </Body>
           <Button title="Zu den Einstellungen" size="sm" variant="secondary" onPress={() => navigation.navigate("Settings")} />
         </Card>
-        <NoSpotify onPress={() => (music.setSource(null), navigation.goBack())} />
+        <NoSpotify onPress={() => (music.setSource(null), music.queue(null), navigation.goBack())} />
       </Screen>
     );
   }
@@ -91,25 +88,25 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
           <Button title="Bei Spotify anmelden" icon="🎧" onPress={onLogin} />
         </Card>
         <ErrorText>{error}</ErrorText>
-        <NoSpotify onPress={() => (music.setSource(null), navigation.goBack())} />
+        <NoSpotify onPress={() => (music.setSource(null), music.queue(null), navigation.goBack())} />
       </Screen>
     );
   }
 
-  const api = music.api!;
   const readable = playlists?.filter((p) => p.readable) ?? [];
   const others = playlists?.filter((p) => !p.readable) ?? [];
 
   return (
     <Screen>
-      {loading && (
-        <Card color={colors.yellow}>
-          <Row>
-            <ActivityIndicator color={colors.ink} />
-            <Body>Lade „{loading}“ …</Body>
-          </Row>
-        </Card>
-      )}
+      <Card color={music.queued || music.source ? colors.mint + "40" : colors.card}>
+        <Body>
+          {music.queued ? `Als Nächstes: ${music.queued.title} — ${music.queued.artist}\n` : ""}
+          {music.source ? `🎲 Zufalls-Pool: ${music.source.label} (${music.remaining} Songs übrig)` : "Noch kein Zufalls-Pool gewählt."}
+        </Body>
+        <Body muted style={styles.small}>
+          Öffne eine Liste und tippe einen Song an, oder nimm die ganze Liste als Zufalls-Pool.
+        </Body>
+      </Card>
       <ErrorText>{error}</ErrorText>
 
       <Label>Startpunkt im Song</Label>
@@ -127,8 +124,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
         {PRESETS.map((p) => (
           <Pressable
             key={p.label}
-            disabled={!!loading}
-            onPress={() => choose(p.label, () => api.searchTracks(p.query, 80))}
+            onPress={() => open({ kind: "search", label: p.label, query: p.query })}
             style={({ pressed }) => [styles.preset, pressed && styles.presetPressed]}
           >
             <Text style={styles.presetText}>{p.label}</Text>
@@ -136,7 +132,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
         ))}
       </View>
 
-      <Label>Eigene Suche</Label>
+      <Label>Suche (Song, Interpret, Filter)</Label>
       <Row>
         <Input
           style={styles.flex}
@@ -144,18 +140,14 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
           onChangeText={setQuery}
           placeholder="z. B. ABBA oder year:1995"
           autoCorrect={false}
-          onSubmitEditing={() => query.trim() && choose(query.trim(), () => api.searchTracks(query.trim(), 60))}
+          returnKeyType="search"
+          onSubmitEditing={search}
         />
-        <Button
-          title="Los"
-          size="sm"
-          disabled={!query.trim() || !!loading}
-          onPress={() => choose(query.trim(), () => api.searchTracks(query.trim(), 60))}
-        />
+        <Button title="🔍" size="sm" disabled={!query.trim()} onPress={search} />
       </Row>
 
       <Heading>Deine Musik</Heading>
-      <PlaylistRow name="Lieblingssongs" subtitle="Deine gespeicherten Songs" onPress={() => choose("Lieblingssongs", () => api.likedTracks())} />
+      <PlaylistRow name="Lieblingssongs" subtitle="Deine gespeicherten Songs" onPress={() => open({ kind: "liked", label: "Lieblingssongs" })} />
       {playlists === null && !error && <ActivityIndicator color={colors.primary} />}
       {readable.map((p) => (
         <PlaylistRow
@@ -163,7 +155,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
           name={p.name}
           subtitle={`${p.trackCount} Songs`}
           imageUrl={p.imageUrl}
-          onPress={() => choose(p.name, () => api.playlistTracks(p.id))}
+          onPress={() => open({ kind: "playlist", label: p.name, id: p.id })}
         />
       ))}
       {others.length > 0 && (
@@ -173,7 +165,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
         </Body>
       )}
 
-      <NoSpotify onPress={() => (music.setSource(null), navigation.goBack())} />
+      <NoSpotify onPress={() => (music.setSource(null), music.queue(null), navigation.goBack())} />
       <Button title="Von Spotify abmelden" variant="ghost" onPress={music.logout} />
     </Screen>
   );

@@ -156,8 +156,10 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
               <Button title={round.number === 0 ? "Erste Runde starten" : "Nächste Runde starten"} icon="▶" size="lg" onPress={playAndOpen} busy={busy} />
             ) : music.queued ? (
               <Button title="Abspielen — Buzzer gehen auf" icon="▶" size="lg" onPress={playAndOpen} busy={busy} />
+            ) : music.source && music.remaining > 0 ? (
+              <Button title={round.number === 0 ? "Ersten Song auslosen" : "Nächsten Song auslosen"} icon="🎲" size="lg" onPress={lineUpRandom} />
             ) : (
-              <Button title={round.number === 0 ? "Ersten Song auslosen" : "Nächsten Song auslosen"} icon="🎲" size="lg" onPress={lineUpRandom} disabled={music.remaining === 0} />
+              <Button title="Nächsten Song aussuchen" icon="🔍" size="lg" onPress={() => navigation.navigate("MusicSource")} />
             )}
             {round.canUndo && (
               <Button
@@ -203,8 +205,29 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
         {betweenRounds && music.queued && (
           <PopIn key={music.queued.uri}>
             <SongCard song={music.queued} caption="Als Nächstes — nur für dich sichtbar 🤫" />
-            <Button title="Anderen Song auslosen" icon="🎲" size="sm" variant="secondary" onPress={lineUpRandom} />
           </PopIn>
+        )}
+        {betweenRounds && music.loggedIn && (
+          <Row>
+            {music.source && music.remaining > 0 && (
+              <Button
+                title={music.queued ? "Anderer Zufallssong" : "Zufallssong"}
+                icon="🎲"
+                size="sm"
+                variant="secondary"
+                style={styles.flex}
+                onPress={lineUpRandom}
+              />
+            )}
+            <Button
+              title="Song aussuchen"
+              icon="🔍"
+              size="sm"
+              variant="secondary"
+              style={styles.flex}
+              onPress={() => navigation.navigate("MusicSource")}
+            />
+          </Row>
         )}
         {!spotifyActive && round.phase !== "open" && round.phase !== "answering" && (
           <Body muted>Ohne Spotify: Spiel den Song selbst ab und öffne dann die Buzzer.</Body>
