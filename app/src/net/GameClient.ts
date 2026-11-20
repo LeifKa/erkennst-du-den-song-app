@@ -78,7 +78,13 @@ export class GameClient {
     const ws = new WebSocket(this.url);
     this.ws = ws;
     let opened = false;
-    const connectTimer = setTimeout(() => ws.close(), CONNECT_TIMEOUT_MS);
+    // Why the first connect failed, for the error text: the platform's message
+    // (on Android the OkHttp exception, e.g. "Connection refused") or our timeout.
+    let failReason: string | null = null;
+    const connectTimer = setTimeout(() => {
+      failReason = `Timeout nach ${CONNECT_TIMEOUT_MS / 1000} s`;
+      ws.close();
+    }, CONNECT_TIMEOUT_MS);
 
     ws.onopen = () => {
       clearTimeout(connectTimer);
@@ -110,20 +116,24 @@ export class GameClient {
       this.handlers.onMessage(msg);
     };
 
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       clearTimeout(connectTimer);
       if (this.ws !== ws || this.closedByUs) return;
       this.failPending("Verbindung unterbrochen");
       if (!this.everOpened && !opened) {
         this.ws = null;
         this.handlers.onStatus("closed");
-        onFirstFail?.(new Error(`Server nicht erreichbar (${this.url})`));
+        const reason = failReason ?? (e?.code && e.code !== 1006 ? `Code ${e.code} ${e.reason ?? ""}`.trim() : null);
+        onFirstFail?.(new Error(`Server nicht erreichbar (${this.url})${reason ? `: ${reason}` : ""}`));
         return;
       }
       this.scheduleReconnect();
     };
-    // onerror is always followed by onclose — handled there.
-    ws.onerror = () => {};
+    // onerror is always followed by onclose — handled there; only remember why.
+    ws.onerror = (e) => {
+      const message = (e as { message?: string } | undefined)?.message;
+      if (message && !failReason) failReason = message;
+    };
   }
 
   private scheduleReconnect(): void {

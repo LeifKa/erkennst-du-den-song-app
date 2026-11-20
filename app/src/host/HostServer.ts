@@ -19,8 +19,26 @@ export interface RunningServer {
 
 let running: RunningServer | null = null;
 
+// Trace of the last server start (listen, accepted connections, handshake,
+// errors). Shown with the error when the host's own connection fails, because
+// without adb there is no other way to see what happened on the phone.
+const diagnostics: string[] = [];
+let diagStart = 0;
+
+function diag(line: string): void {
+  diagnostics.push(`${((Date.now() - diagStart) / 1000).toFixed(2)}s ${line}`);
+  if (diagnostics.length > 30) diagnostics.shift();
+}
+
+export function embeddedServerDiagnostics(): string {
+  return diagnostics.join("\n");
+}
+
 export async function startEmbeddedServer(): Promise<RunningServer> {
   if (running) return running;
+  diagnostics.length = 0;
+  diagStart = Date.now();
+  diag("Server startet");
   const TcpSockets = loadTcpSockets();
   const zeroconf = canDiscover ? new (loadZeroconf())() : null;
   const conns = new Map<string, WsConnection>();
@@ -71,21 +89,31 @@ export async function startEmbeddedServer(): Promise<RunningServer> {
       game.disconnect(conn.id);
     },
     httpBody: "Erkennst du den Song — Spielserver. Tritt mit der App bei!",
+    debug: diag,
   });
 
-  const server = TcpSockets.createServer({ noDelay: true }, (socket) => handleSocket(socket as unknown as RawSocket));
+  const server = TcpSockets.createServer({ noDelay: true }, (socket) => {
+    try {
+      handleSocket(socket as unknown as RawSocket);
+    } catch (e) {
+      diag(`Fehler bei neuer Verbindung: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  });
 
   // Preferred port first; if something else on the phone holds it, let the OS pick one.
   port = await new Promise<number>((resolve, reject) => {
     const tryListen = (p: number) => {
       const onError = (err: Error) => {
         server.off("listening", onListening);
+        diag(`listen(${p}) fehlgeschlagen: ${err?.message ?? err}`);
         if (p !== 0) tryListen(0);
         else reject(err);
       };
       const onListening = () => {
         server.off("error", onError);
-        resolve(server.address()?.port ?? p);
+        const addr = server.address();
+        diag(`lauscht auf ${addr?.address ?? "?"}:${addr?.port ?? "?"}`);
+        resolve(addr?.port ?? p);
       };
       server.once("error", onError);
       server.once("listening", onListening);
@@ -93,6 +121,7 @@ export async function startEmbeddedServer(): Promise<RunningServer> {
     };
     tryListen(DEFAULT_PORT);
   });
+  server.on("error", (err: Error) => diag(`Server-Fehler: ${err?.message ?? err}`));
 
   let ip: string | null = null;
   try {

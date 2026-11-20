@@ -13,6 +13,18 @@ import { Buffer } from "buffer";
 // write() and destroy() works — react-native-tcp-socket on the phone, and
 // Node's `net` module in the tests (server/test/wsServer.test.ts).
 
+/**
+ * A Buffer view of buf[start, end) — use this, never `buf.subarray()`.
+ *
+ * Why: on the phone `Buffer` is the npm `buffer` polyfill, which overrides
+ * slice() but not subarray(). Under Hermes, subarray() then returns a plain
+ * Uint8Array, whose toString("latin1") prints "71,69,84,…" and which has no
+ * readUInt16BE. In Node (tests) Buffer is native, so the bug never shows there.
+ */
+function view(buf: Buffer, start: number, end = buf.length): Buffer {
+  return Buffer.from(buf.buffer, buf.byteOffset + start, Math.max(0, Math.min(end, buf.length) - start));
+}
+
 const HANDSHAKE_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_HEADER_BYTES = 8 * 1024;
 const MAX_MESSAGE_BYTES = 1024 * 1024;
@@ -51,6 +63,8 @@ export interface WsServerOptions {
   onClose(conn: WsConnection): void;
   /** Body returned to plain HTTP requests (e.g. a browser opening the URL). */
   httpBody?: string;
+  /** Connection lifecycle trace (accepted, handshake, errors) for diagnosing failed connects. */
+  debug?(line: string): void;
 }
 
 let nextId = 1;
@@ -73,9 +87,27 @@ class Connection implements WsConnection {
     private readonly socket: RawSocket,
     private readonly opts: WsServerOptions,
   ) {
-    socket.on("data", (data) => this.onData(data));
-    socket.on("close", () => this.teardown());
-    socket.on("error", () => this.teardown());
+    this.trace("TCP-Verbindung angenommen");
+    socket.on("data", (data) => {
+      try {
+        this.onData(data);
+      } catch (err) {
+        this.trace(`Fehler beim Lesen: ${err instanceof Error ? err.message : String(err)}`);
+        this.teardown();
+      }
+    });
+    socket.on("close", () => {
+      if (this.state !== "closed") this.trace(`Socket geschlossen (Status ${this.state})`);
+      this.teardown();
+    });
+    socket.on("error", (err) => {
+      this.trace(`Socket-Fehler: ${err?.message ?? err}`);
+      this.teardown();
+    });
+  }
+
+  private trace(line: string): void {
+    this.opts.debug?.(`${this.id} ${line}`);
   }
 
   send(text: string): void {
@@ -103,13 +135,15 @@ class Connection implements WsConnection {
   private readHandshake(): void {
     const end = this.buf.indexOf("\r\n\r\n");
     if (end < 0) {
+      this.trace(`${this.buf.length} Byte empfangen, Header unvollständig`);
       if (this.buf.length > MAX_HEADER_BYTES) this.teardown();
       return;
     }
-    const head = this.buf.subarray(0, end).toString("latin1");
-    this.buf = this.buf.subarray(end + 4);
+    const head = view(this.buf, 0, end).toString("latin1");
+    this.buf = view(this.buf, end + 4);
     const headers = parseHeaders(head);
     const key = headers["sec-websocket-key"];
+    this.trace(`Anfrage: ${head.split("\r\n", 1)[0]}${key ? " (WebSocket)" : ""}`);
 
     if (headers["upgrade"]?.toLowerCase() !== "websocket" || !key) {
       const body = this.opts.httpBody ?? "WebSocket endpoint";
@@ -130,12 +164,16 @@ class Connection implements WsConnection {
           "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
           `Sec-WebSocket-Accept: ${accept}\r\n\r\n`;
         this.socket.write(Buffer.from(res, "latin1"));
+        this.trace("Handshake gesendet");
         this.state = "open";
         this.pingTimer = setInterval(() => this.heartbeat(), PING_INTERVAL_MS);
         this.opts.onOpen(this);
         this.readFrames(); // frames that arrived while we were hashing
       })
-      .catch(() => this.teardown());
+      .catch((err) => {
+        this.trace(`Handshake-Fehler: ${err instanceof Error ? err.message : String(err)}`);
+        this.teardown();
+      });
   }
 
   private readFrames(): void {
@@ -161,10 +199,10 @@ class Connection implements WsConnection {
       if (!masked || len > MAX_MESSAGE_BYTES) return this.fail();
       if (this.buf.length < offset + 4 + len) return; // wait for the rest
 
-      const mask = this.buf.subarray(offset, offset + 4);
-      const payload = Buffer.from(this.buf.subarray(offset + 4, offset + 4 + len));
+      const mask = view(this.buf, offset, offset + 4);
+      const payload = Buffer.from(view(this.buf, offset + 4, offset + 4 + len)); // copy: unmasked in place
       for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
-      this.buf = this.buf.subarray(offset + 4 + len);
+      this.buf = view(this.buf, offset + 4 + len);
       this.handleFrame(fin, opcode, payload);
     }
   }
@@ -196,7 +234,7 @@ class Connection implements WsConnection {
       case OP_PONG:
         return; // lastSeen already updated in onData
       case OP_CLOSE:
-        this.writeFrame(OP_CLOSE, payload.subarray(0, 2));
+        this.writeFrame(OP_CLOSE, view(payload, 0, 2));
         this.teardown(true);
         return;
       default:
@@ -241,6 +279,7 @@ class Connection implements WsConnection {
   }
 
   private fail(): void {
+    this.trace("Protokollfehler, Verbindung geschlossen");
     this.writeFrame(OP_CLOSE, Buffer.from([0x03, 0xea])); // 1002 = protocol error
     this.teardown(true);
   }

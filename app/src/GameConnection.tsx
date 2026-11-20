@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_PORT, type ClientMessage, type LobbyState, type ServerMessage } from "./engine/protocol";
-import { startEmbeddedServer, stopEmbeddedServer } from "./host/HostServer";
+import { embeddedServerDiagnostics, startEmbeddedServer, stopEmbeddedServer } from "./host/HostServer";
 import { recordSession } from "./history";
 import { canHostOnDevice } from "./native";
 import { GameClient, toWsUrl, type ClientStatus } from "./net/GameClient";
@@ -175,7 +175,12 @@ export function GameConnectionProvider({ children }: { children: ReactNode }) {
       setHostInfo(info);
     } catch (e) {
       endLobby(null);
-      if (info.embedded) stopEmbeddedServer(); // endLobby only does this once the role is set
+      if (info.embedded) {
+        stopEmbeddedServer(); // endLobby only does this once the role is set
+        // Show what the server saw, so a failure on the phone can be diagnosed without adb.
+        const message = e instanceof Error ? e.message : String(e);
+        throw new Error(`${message}\n\nServer-Protokoll:\n${embeddedServerDiagnostics() || "(leer)"}`);
+      }
       throw e;
     }
   }

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { after, before, describe, it } from "node:test";
 import WebSocket from "ws";
@@ -99,5 +101,14 @@ describe("wsServer", () => {
   it("answers plain HTTP requests", async () => {
     const res = await fetch(url.replace("ws:", "http:"));
     assert.equal(await res.text(), "hi browser");
+  });
+
+  // On the phone, Buffer is the npm `buffer` polyfill and subarray() returns a
+  // plain Uint8Array under Hermes (no Symbol.species), so the handshake header
+  // was read as "71,69,84,…". Node can't reproduce that, so guard the source.
+  it("never calls Buffer#subarray (breaks with the polyfill on Hermes)", () => {
+    const source = readFileSync(fileURLToPath(new URL("../../app/src/net/wsServer.ts", import.meta.url)), "utf8");
+    const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    assert.doesNotMatch(code, /\.subarray\(/);
   });
 });
