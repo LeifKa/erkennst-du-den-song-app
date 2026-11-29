@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-512 -512 1024 1024" width="1024" height="1024" role="img" aria-label="Rätselnote">
+  <g transform="translate(-6 8) scale(.87)">
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-100 -118A118 118 0 1 1 88 -47Q50 -14 50 40V165" transform="translate(0 26)" stroke="#2B2340" stroke-width="148"/>
+    <path d="M-100 -118A118 118 0 1 1 88 -47Q50 -14 50 40V165" stroke="#2B2340" stroke-width="148"/>
+    <path d="M-100 -118A118 118 0 1 1 88 -47Q50 -14 50 40V165" stroke="#FFC84A" stroke-width="98"/>
+    <path d="M-96 -146A118 118 0 0 1 -8 -214" stroke="#FFF" stroke-width="22" opacity=".6"/>
+  </g>
+  <ellipse cx="-34" cy="218" rx="136" ry="96" transform="rotate(-16 -34 218)" fill="#2B2340" stroke="#2B2340" stroke-width="24"/>
+  <ellipse cx="-34" cy="186" rx="136" ry="96" transform="rotate(-16 -34 186)" fill="#FF5C8A" stroke="#2B2340" stroke-width="24"/>
+  <ellipse cx="-84" cy="146" rx="44" ry="19" transform="rotate(-26 -84 146)" fill="#FFF" opacity=".45"/>
+  </g>
+</svg>

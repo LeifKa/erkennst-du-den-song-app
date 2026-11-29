@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-512 -512 1024 1024" width="1024" height="1024" role="img" aria-label="Rätselnote"><rect x="-512" y="-512" width="1024" height="1024" fill="#A98BFF"/><rect x="-434" y="-350.4" width="68" height="40.8" rx="8" transform="rotate(0 -400 -330)" fill="#FFC84A"/><circle cx="-215" cy="-150" r="16" fill="#34D1A0"/><rect x="-264" y="-434.4" width="48" height="28.799999999999997" rx="8" transform="rotate(74 -240 -420)" fill="#FFF6E9"/><circle cx="420" cy="-300" r="30" fill="#34D1A0"/><rect x="206" y="-434.4" width="48" height="28.799999999999997" rx="8" transform="rotate(148 230 -420)" fill="#FF5C8A"/><circle cx="218" cy="150" r="20" fill="#34D1A0"/><rect x="396" y="229.6" width="68" height="40.8" rx="8" transform="rotate(222 430 250)" fill="#FF5C8A"/><circle cx="262" cy="30" r="14" fill="#FFF6E9"/><rect x="-270" y="-2" width="40" height="24" rx="8" transform="rotate(296 -250 10)" fill="#FF5C8A"/><circle cx="-430" cy="400" r="32" fill="#34D1A0"/><rect x="-223" y="149.2" width="36" height="21.599999999999998" rx="8" transform="rotate(370 -205 160)" fill="#FFC84A"/><circle cx="150" cy="440" r="30" fill="#FFC84A"/><g transform="scale(1.45)">
+  <g transform="translate(-6 8) scale(.87)">
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-100 -118A118 118 0 1 1 88 -47Q50 -14 50 40V165" transform="translate(0 26)" stroke="#2B2340" stroke-width="148"/>
+    <path d="M-100 -118A118 118 0 1 1 88 -47Q50 -14 50 40V165" stroke="#2B2340" stroke-width="148"/>
+    <path d="M-100 -118A118 118 0 1 1 88 -47Q50 -14 50 40V165" stroke="#FFC84A" stroke-width="98"/>
+    <path d="M-96 -146A118 118 0 0 1 -8 -214" stroke="#FFF" stroke-width="22" opacity=".6"/>
+  </g>
+  <ellipse cx="-34" cy="218" rx="136" ry="96" transform="rotate(-16 -34 218)" fill="#2B2340" stroke="#2B2340" stroke-width="24"/>
+  <ellipse cx="-34" cy="186" rx="136" ry="96" transform="rotate(-16 -34 186)" fill="#FF5C8A" stroke="#2B2340" stroke-width="24"/>
+  <ellipse cx="-84" cy="146" rx="44" ry="19" transform="rotate(-26 -84 146)" fill="#FFF" opacity=".45"/>
+  </g></g>
+</svg>
