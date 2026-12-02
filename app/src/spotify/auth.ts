@@ -1,4 +1,6 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as AuthSession from "expo-auth-session";
+import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { APP_SCHEME } from "../links";
@@ -68,7 +70,7 @@ export async function loginToSpotify(clientId: string): Promise<void> {
 }
 
 export async function logoutFromSpotify(): Promise<void> {
-  await SecureStore.deleteItemAsync(TOKEN_KEY);
+  await tokenStore.remove();
 }
 
 export async function isLoggedIn(): Promise<boolean> {
@@ -97,12 +99,27 @@ async function store(token: AuthSession.TokenResponse, previousRefresh?: string)
     refreshToken: token.refreshToken ?? previousRefresh ?? "",
     expiresAt: Date.now() + (token.expiresIn ?? 3600) * 1000,
   };
-  await SecureStore.setItemAsync(TOKEN_KEY, JSON.stringify(tokens));
+  await tokenStore.set(JSON.stringify(tokens));
 }
+
+// SecureStore (Android Keystore / iOS Keychain) doesn't exist in the browser.
+// There — only the test table on the PC — the tokens go to localStorage.
+const tokenStore =
+  Platform.OS === "web"
+    ? {
+        get: () => AsyncStorage.getItem(TOKEN_KEY),
+        set: (v: string) => AsyncStorage.setItem(TOKEN_KEY, v),
+        remove: () => AsyncStorage.removeItem(TOKEN_KEY),
+      }
+    : {
+        get: () => SecureStore.getItemAsync(TOKEN_KEY),
+        set: (v: string) => SecureStore.setItemAsync(TOKEN_KEY, v),
+        remove: () => SecureStore.deleteItemAsync(TOKEN_KEY),
+      };
 
 async function load(): Promise<StoredTokens | null> {
   try {
-    const raw = await SecureStore.getItemAsync(TOKEN_KEY);
+    const raw = await tokenStore.get();
     return raw ? (JSON.parse(raw) as StoredTokens) : null;
   } catch {
     return null;

@@ -36,7 +36,7 @@ export function SettingsOverview({ settings }: { settings: Settings }) {
     settings.winMode === "points"
       ? { icon: "🏁", value: `${settings.targetPoints}`, caption: "Punkte zum Sieg" }
       : { icon: "🏁", value: `${settings.totalRounds}`, caption: "Runden" },
-    { icon: "⏱", value: `${settings.answerTimeSec} s`, caption: "zum Antworten" },
+    { icon: "⏱", value: `${settings.answerTimeSec} s`, caption: "Antwortzeit nach Buzzer" },
     { icon: "🎯", value: SCORING_SHORT[settings.scoring], caption: "zählt", small: true },
   ];
   return (

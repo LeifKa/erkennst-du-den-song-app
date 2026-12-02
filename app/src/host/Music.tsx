@@ -4,8 +4,8 @@ import { NoDeviceError, SpotifyApi, type Track } from "../spotify/api";
 import { isLoggedIn, loginToSpotify, logoutFromSpotify } from "../spotify/auth";
 import { loadSpotifyClientId, loadStartMode, saveStartMode, type StartMode } from "../storage";
 
-// The host's "DJ": which songs are in the pool, which one is lined up next,
-// and remote control of the Spotify app on this phone (play, pause, seek).
+// The host's "DJ": which songs are in the pool, the queue of songs lined
+// up for the next rounds (filled any time, also while a song plays), and remote control of the Spotify app on this phone (play, pause, seek).
 // Without Spotify the host can still play: songs come from anywhere and
 // rounds start without metadata.
 
@@ -28,6 +28,12 @@ export interface Playback {
   durationMs: number;
 }
 
+interface QueueItem {
+  track: Track;
+  /** Drawn from the pool (🎲), not hand-picked. */
+  random: boolean;
+}
+
 export function positionAt(playback: Playback, now = Date.now()): number {
   const pos = playback.playing ? playback.positionMs + (now - playback.at) : playback.positionMs;
   return Math.min(Math.max(0, pos), playback.durationMs);
@@ -40,8 +46,12 @@ interface Music {
   source: MusicSource | null;
   /** Songs left in the pool. */
   remaining: number;
-  /** Lined up for the next round, not playing yet (only the host sees it). */
+  /** Lined up for the next rounds, in order (only the host sees them). */
+  upNext: readonly Track[];
+  /** First song of the queue: the one the next Play starts. */
   queued: Track | null;
+  /** The first queued song was drawn from the pool (🎲 swaps it instead of adding one). */
+  nextIsRandom: boolean;
   /** The song of the running round. */
   current: Track | null;
   playback: Playback | null;
@@ -55,11 +65,19 @@ interface Music {
   logout(): Promise<void>;
   setSource(source: MusicSource | null): void;
   setStartMode(mode: StartMode): void;
-  /** Lines up the next random song from the pool (null if empty / no source). */
+  /**
+   * Puts a random song from the pool at the front of the queue (null if the
+   * pool is empty / no source). A random song already at the front is
+   * swapped, so "another random song" doesn't pile up the queue.
+   */
   queueRandom(): Track | null;
-  /** Lines up a hand-picked song. */
-  queue(track: Track | null): void;
-  /** Plays the queued song; it becomes `current`. Throws if Spotify can't play. */
+  /** Tap on a song: it moves to the front of the queue ("als Nächstes"). */
+  playNext(track: Track): void;
+  /** Swipe on a song: appended to the queue. false if it is already queued. */
+  addToQueue(track: Track): boolean;
+  removeFromQueue(uri: string): void;
+  clearQueue(): void;
+  /** Plays the first queued song; it becomes `current`. Throws if Spotify can't play. */
   playQueued(): Promise<Track>;
   pause(): Promise<void>;
   resume(): Promise<void>;
@@ -80,7 +98,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const [loggedIn, setLoggedIn] = useState(false);
   const [source, setSourceState] = useState<MusicSource | null>(null);
   const [position, setPosition] = useState(0);
-  const [queued, setQueued] = useState<Track | null>(null);
+  const [upNext, setUpNextState] = useState<QueueItem[]>([]);
   const [current, setCurrent] = useState<Track | null>(null);
   const [playback, setPlayback] = useState<Playback | null>(null);
   const [played, setPlayed] = useState<ReadonlySet<string>>(new Set());
@@ -90,6 +108,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const positionRef = useRef(0);
   const playbackRef = useRef<Playback | null>(null);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Swipes can come quicker than re-renders — the ref always has the latest queue.
+  const upNextRef = useRef<QueueItem[]>([]);
+  const queued = upNext[0]?.track ?? null;
 
   const api = clientId && loggedIn ? new SpotifyApi(clientId) : null;
 
@@ -106,6 +127,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
+  function setUpNext(next: QueueItem[]) {
+    upNextRef.current = next;
+    setUpNextState(next);
+  }
+
   function updatePlayback(next: Playback | null) {
     playbackRef.current = next;
     setPlayback(next);
@@ -121,14 +147,15 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     await logoutFromSpotify();
     setLoggedIn(false);
     setSourceState(null);
-    setQueued(null);
+    setUpNext([]);
   }
 
   function setSource(next: MusicSource | null) {
     setSourceState(next ? { ...next, tracks: shuffle(next.tracks) } : null);
     positionRef.current = 0;
     setPosition(0);
-    setQueued(null);
+    // Random picks from the old pool go; hand-picked songs stay queued.
+    setUpNext(upNextRef.current.filter((item) => !item.random));
   }
 
   function setStartMode(mode: StartMode) {
@@ -138,20 +165,37 @@ export function MusicProvider({ children }: { children: ReactNode }) {
 
   function queueRandom(): Track | null {
     if (!source) return null;
-    // Skip songs that were already played (e.g. hand-picked from the same playlist).
+    const list = upNextRef.current;
+    // Skip songs that were already played or are queued anyway.
     while (positionRef.current < source.tracks.length) {
       const track = source.tracks[positionRef.current++];
-      if (played.has(track.uri) || track.uri === queued?.uri) continue;
+      if (played.has(track.uri) || list.some((item) => item.track.uri === track.uri)) continue;
       setPosition(positionRef.current);
-      setQueued(track);
+      const rest = list[0]?.random ? list.slice(1) : list;
+      setUpNext([{ track, random: true }, ...rest]);
       return track;
     }
     setPosition(positionRef.current);
     return null;
   }
 
-  function queue(track: Track | null) {
-    setQueued(track);
+  function playNext(track: Track) {
+    setUpNext([{ track, random: false }, ...upNextRef.current.filter((item) => item.track.uri !== track.uri)]);
+  }
+
+  function addToQueue(track: Track): boolean {
+    const list = upNextRef.current;
+    if (list.some((item) => item.track.uri === track.uri)) return false;
+    setUpNext([...list, { track, random: false }]);
+    return true;
+  }
+
+  function removeFromQueue(uri: string) {
+    setUpNext(upNextRef.current.filter((item) => item.track.uri !== uri));
+  }
+
+  function clearQueue() {
+    setUpNext([]);
   }
 
   /** Device to play on: remembered one, else the active one, else this phone. */
@@ -198,7 +242,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }
 
   async function playQueued(): Promise<Track> {
-    const track = queued;
+    const track = upNextRef.current[0]?.track;
     if (!track) throw new Error("Kein Song ausgewählt");
     const positionMs = startMode === "random" ? randomStart(track.durationMs) : 0;
     try {
@@ -208,7 +252,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       throw e; // the song stays queued, the host can try again
     }
     setCurrent(track);
-    setQueued(null);
+    setUpNext(upNextRef.current.filter((item) => item.track.uri !== track.uri));
     setPlayed((prev) => new Set(prev).add(track.uri));
     setError(null);
     updatePlayback({ positionMs, at: Date.now(), playing: true, durationMs: track.durationMs });
@@ -262,7 +306,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         api,
         source,
         remaining: source ? source.tracks.length - position : 0,
+        upNext: upNext.map((item) => item.track),
         queued,
+        nextIsRandom: upNext[0]?.random ?? false,
         current,
         playback,
         played,
@@ -274,7 +320,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         setSource,
         setStartMode,
         queueRandom,
-        queue,
+        playNext,
+        addToQueue,
+        removeFromQueue,
+        clearQueue,
         playQueued,
         pause,
         resume,

@@ -49,6 +49,11 @@ export function buzzHaptic(): void {
   haptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy));
 }
 
+/** Light tick, e.g. when a swipe passes its threshold. */
+export function selectionHaptic(): void {
+  haptic(() => Haptics.selectionAsync());
+}
+
 export function successHaptic(): void {
   haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
 }

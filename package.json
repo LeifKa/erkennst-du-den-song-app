@@ -4,6 +4,7 @@
   "workspaces": ["server"],
   "scripts": {
     "dev": "npm run dev -w server",
+    "web": "npm --prefix app run web -- --port 8081",
     "start": "npm run start -w server",
     "test": "npm run test -w server",
     "typecheck": "npm run typecheck -w server && npm --prefix app run typecheck"

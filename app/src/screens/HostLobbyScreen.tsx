@@ -132,6 +132,7 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
                 ? "Noch keine Musik gewählt — du kannst auch während des Spiels Songs einzeln aussuchen."
                 : "Ohne Spotify: Du spielst die Songs selbst ab und startest Runden per Knopf."}
             {music.queued ? `\n▶ Erster Song: ${music.queued.title} — ${music.queued.artist}` : ""}
+            {music.upNext.length > 1 ? `\n+ ${music.upNext.length - 1} weitere in der Warteschlange` : ""}
           </Body>
           <Button
             title={music.source || music.queued ? "Musik ändern" : "Musik wählen"}
@@ -169,6 +170,7 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
           )}
           <Stepper
             label="Antwortzeit"
+            hint="ab dem Buzzern"
             unit="s"
             step={5}
             value={settings.answerTimeSec}

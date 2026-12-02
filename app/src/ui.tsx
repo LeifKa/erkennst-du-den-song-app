@@ -186,6 +186,7 @@ export function Input(props: TextInputProps & { big?: boolean }) {
 /** − value + control for numeric settings. */
 export function Stepper({
   label,
+  hint,
   value,
   min,
   max,
@@ -195,6 +196,8 @@ export function Stepper({
   disabled,
 }: {
   label: string;
+  /** Small grey line under the label. */
+  hint?: string;
   value: number;
   min: number;
   max: number;
@@ -205,7 +208,10 @@ export function Stepper({
 }) {
   return (
     <Row style={styles.stepper}>
-      <Body style={styles.flex}>{label}</Body>
+      <View style={styles.flex}>
+        <Body>{label}</Body>
+        {hint ? <Text style={styles.stepperHint}>{hint}</Text> : null}
+      </View>
       <RoundButton label="−" onPress={() => onChange(Math.max(min, value - step))} disabled={disabled || value <= min} />
       <Text style={styles.stepperValue}>
         {value}
@@ -329,6 +335,7 @@ export const styles = StyleSheet.create({
   inputBig: { fontFamily: fonts.bold, fontSize: 34, letterSpacing: 10, textAlign: "center" },
   stepper: { paddingVertical: 2 },
   stepperValue: { fontFamily: fonts.bold, fontSize: 20, color: colors.ink, minWidth: 54, textAlign: "center" },
+  stepperHint: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
   stepperUnit: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted },
   round: {
     width: 40,

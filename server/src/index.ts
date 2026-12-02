@@ -15,6 +15,12 @@ const PORT = Number(process.env.PORT ?? DEFAULT_PORT);
 
 const app = express();
 app.use(express.static(join(__dirname, "..", "public")));
+// The app (in the browser or Expo Go) asks for the WiFi address, so the QR
+// code it shows points phones at this PC instead of "localhost".
+app.get("/info", (_req, res) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.json({ port: PORT, ips: lanIps() });
+});
 const httpServer = createServer(app);
 const wss = new WebSocketServer({ server: httpServer });
 
@@ -64,7 +70,8 @@ wss.on("connection", (ws) => {
 httpServer.listen(PORT, () => {
   console.log("server listening:");
   console.log(`  local:  http://localhost:${PORT}`);
-  for (const url of lanUrls(PORT)) console.log(`  lan:    ${url}`);
+  for (const ip of lanIps()) console.log(`  lan:    http://${ip}:${PORT}`);
+  console.log(`  phones: http://localhost:${PORT}/phones.html  (app in the browser: npm run web)`);
 });
 
 process.on("SIGINT", () => {
@@ -75,13 +82,14 @@ process.on("SIGINT", () => {
   });
 });
 
-function lanUrls(port: number): string[] {
-  const ifs = networkInterfaces();
-  const urls: string[] = [];
-  for (const list of Object.values(ifs)) {
+/** IPv4 addresses of this PC; private WiFi/LAN ranges first (virtual adapters last). */
+function lanIps(): string[] {
+  const ips: string[] = [];
+  for (const list of Object.values(networkInterfaces())) {
     for (const ni of list ?? []) {
-      if (ni.family === "IPv4" && !ni.internal) urls.push(`http://${ni.address}:${port}`);
+      if (ni.family === "IPv4" && !ni.internal) ips.push(ni.address);
     }
   }
-  return urls;
+  const rank = (ip: string) => (ip.startsWith("192.168.") ? 0 : ip.startsWith("10.") ? 1 : ip.startsWith("172.") ? 2 : 3);
+  return ips.sort((a, b) => rank(a) - rank(b));
 }

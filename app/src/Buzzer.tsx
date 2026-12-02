@@ -44,6 +44,7 @@ export function Buzzer({
   size?: number;
 }) {
   const reduced = useReducedMotion();
+  const lastFire = useRef(0);
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const unit = size / VB;
   const enabled = look === "ready";
@@ -88,15 +89,23 @@ export function Buzzer({
     return () => loop.stop();
   }, [enabled, reduced, ring]);
 
+  function fire() {
+    const now = Date.now();
+    if (now - lastFire.current < 500) return;
+    lastFire.current = now;
+    moveCap("pressed", true);
+    onBuzz();
+  }
+
   return (
     <Pressable
       disabled={!enabled}
       // onPressIn, not onPress: the buzz goes out the moment the finger
       // touches the glass. The server decides by arrival order.
-      onPressIn={() => {
-        moveCap("pressed", true);
-        onBuzz();
-      }}
+      // onPress as a backup: in the browser a very short click (mouse,
+      // trackpad tap) can skip onPressIn. The time check stops a double buzz.
+      onPressIn={fire}
+      onPress={fire}
       onPressOut={() => moveCap(look)}
       accessibilityRole="button"
       accessibilityLabel={label}

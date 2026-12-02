@@ -74,7 +74,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
           </Body>
           <Button title="Zu den Einstellungen" size="sm" variant="secondary" onPress={() => navigation.navigate("Settings")} />
         </Card>
-        <NoSpotify onPress={() => (music.setSource(null), music.queue(null), navigation.goBack())} />
+        <NoSpotify onPress={() => (music.setSource(null), music.clearQueue(), navigation.goBack())} />
       </Screen>
     );
   }
@@ -88,7 +88,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
           <Button title="Bei Spotify anmelden" icon="🎧" onPress={onLogin} />
         </Card>
         <ErrorText>{error}</ErrorText>
-        <NoSpotify onPress={() => (music.setSource(null), music.queue(null), navigation.goBack())} />
+        <NoSpotify onPress={() => (music.setSource(null), music.clearQueue(), navigation.goBack())} />
       </Screen>
     );
   }
@@ -101,10 +101,12 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
       <Card color={music.queued || music.source ? colors.successSoft : colors.surface}>
         <Body>
           {music.queued ? `Als Nächstes: ${music.queued.title} — ${music.queued.artist}\n` : ""}
+          {music.upNext.length > 1 ? `Danach noch ${music.upNext.length - 1} in der Warteschlange\n` : ""}
           {music.source ? `🎲 Zufalls-Pool: ${music.source.label} (${music.remaining} Songs übrig)` : "Noch kein Zufalls-Pool gewählt."}
         </Body>
         <Body muted style={styles.small}>
-          Öffne eine Liste und tippe einen Song an, oder nimm die ganze Liste als Zufalls-Pool.
+          Öffne eine Liste: Song antippen = als Nächstes, nach rechts wischen = in die Warteschlange. Oder nimm die
+          ganze Liste als Zufalls-Pool.
         </Body>
       </Card>
       <ErrorText>{error}</ErrorText>
@@ -165,7 +167,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
         </Body>
       )}
 
-      <NoSpotify onPress={() => (music.setSource(null), music.queue(null), navigation.goBack())} />
+      <NoSpotify onPress={() => (music.setSource(null), music.clearQueue(), navigation.goBack())} />
       <Button title="Von Spotify abmelden" variant="ghost" onPress={music.logout} />
     </Screen>
   );

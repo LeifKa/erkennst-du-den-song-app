@@ -26,6 +26,10 @@ export const colors = {
   success: "#13A05A",
   successSoft: "#E3F6EC",
   danger: "#E3202E",
+  /** Swipe-to-queue strip — Spotify's green, so the gesture feels familiar. */
+  queue: "#1DB954",
+  /** The strip before the threshold is reached. */
+  queueSoft: "#7FD6A0",
   disabled: "#D7D8DE",
 };
 

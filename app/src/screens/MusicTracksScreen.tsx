@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useMusic } from "../host/Music";
+import { QueueIcon, SwipeToQueue } from "../host/SwipeToQueue";
 import type { ScreenProps, TrackList } from "../navigation";
 import type { SpotifyApi, Track } from "../spotify/api";
+import { successHaptic } from "../sound";
 import { border, colors, fonts, radius, space } from "../theme";
 import { Body, Button, Card, ErrorText, Input } from "../ui";
 
 // The songs of one playlist / the liked songs / a search, Spotify-style:
 // cover, title, artist. Two ways to use it:
-//  - tap a song: it is lined up for the next round,
+//  - tap a song: it comes next (front of the queue), back to the game,
+//  - swipe a song to the right (like in Spotify): it joins the end of the
+//    queue and you stay in the list — works while a round is running,
 //  - "als Zufalls-Pool": the whole list becomes the pool for 🎲.
 // Songs played in this session are marked, so nothing repeats by accident.
 
@@ -29,6 +33,8 @@ export function MusicTracksScreen({ navigation, route }: ScreenProps<"MusicTrack
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [swiping, setSwiping] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     navigation.setOptions({ title: list.label });
@@ -45,9 +51,16 @@ export function MusicTracksScreen({ navigation, route }: ScreenProps<"MusicTrack
   }, [tracks, filter]);
 
   function pick(track: Track) {
-    music.queue(track);
+    music.playNext(track);
     // Back to the lobby / game screen, where the song now waits for Play.
     navigation.popToTop();
+  }
+
+  function enqueue(track: Track) {
+    if (music.addToQueue(track)) {
+      successHaptic();
+      toast.show(`„${track.title}“ zur Warteschlange hinzugefügt`);
+    } else toast.show("Ist schon in der Warteschlange");
   }
 
   function takeAsPool() {
@@ -57,8 +70,10 @@ export function MusicTracksScreen({ navigation, route }: ScreenProps<"MusicTrack
   }
 
   return (
+    <View style={styles.flex}>
     <FlatList
       style={styles.list}
+      scrollEnabled={!swiping}
       contentContainerStyle={styles.content}
       data={shown}
       keyExtractor={(t, i) => `${t.uri}-${i}`}
@@ -72,7 +87,9 @@ export function MusicTracksScreen({ navigation, route }: ScreenProps<"MusicTrack
             <>
               <Card color={colors.accentSoft}>
                 <Body>
-                  <Text style={styles.bold}>Song antippen</Text> = er kommt als Nächstes dran (nur du siehst ihn).
+                  <Text style={styles.bold}>Antippen</Text> = kommt als Nächstes dran.{"\n"}
+                  <Text style={styles.bold}>Nach rechts wischen</Text> = hinten in die Warteschlange, du bleibst in
+                  der Liste. Nur du siehst die Songs.
                 </Body>
                 <Button
                   title={`Alle ${tracks.length} als Zufalls-Pool 🎲`}
@@ -88,28 +105,72 @@ export function MusicTracksScreen({ navigation, route }: ScreenProps<"MusicTrack
         </View>
       }
       renderItem={({ item }) => (
-        <TrackRow
-          track={item}
-          played={music.played.has(item.uri)}
-          queued={music.queued?.uri === item.uri}
-          onPress={() => pick(item)}
-        />
+        <SwipeToQueue onQueue={() => enqueue(item)} onSwipingChange={setSwiping}>
+          <TrackRow
+            track={item}
+            played={music.played.has(item.uri)}
+            queuePosition={music.upNext.findIndex((t) => t.uri === item.uri)}
+            onPress={() => pick(item)}
+          />
+        </SwipeToQueue>
       )}
     />
+    <Toast toast={toast} />
+    </View>
+  );
+}
+
+// ---------- snackbar ("Zur Warteschlange hinzugefügt") ----------
+
+const NATIVE = Platform.OS !== "web";
+
+function useToast() {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const [text, setText] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  function show(message: string) {
+    setText(message);
+    if (timer.current) clearTimeout(timer.current);
+    Animated.timing(opacity, { toValue: 1, duration: 140, useNativeDriver: NATIVE }).start();
+    timer.current = setTimeout(
+      () => Animated.timing(opacity, { toValue: 0, duration: 260, useNativeDriver: NATIVE }).start(),
+      1800,
+    );
+  }
+  return { opacity, text, show };
+}
+
+function Toast({ toast }: { toast: ReturnType<typeof useToast> }) {
+  const lift = toast.opacity.interpolate({ inputRange: [0, 1], outputRange: [16, 0] });
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.toast, { opacity: toast.opacity, transform: [{ translateY: lift }] }]}
+    >
+      <QueueIcon color={colors.queue} size={20} />
+      <Text style={styles.toastText} numberOfLines={2}>
+        {toast.text}
+      </Text>
+    </Animated.View>
   );
 }
 
 function TrackRow({
   track,
   played,
-  queued,
+  queuePosition,
   onPress,
 }: {
   track: Track;
   played: boolean;
-  queued: boolean;
+  /** Index in the queue, -1 if not queued. */
+  queuePosition: number;
   onPress(): void;
 }) {
+  const queued = queuePosition >= 0;
   return (
     <Pressable
       onPress={onPress}
@@ -131,7 +192,9 @@ function TrackRow({
         </Text>
       </View>
       {queued ? (
-        <Text style={styles.badge}>als Nächstes</Text>
+        <Text style={[styles.badge, styles.badgeQueued]}>
+          {queuePosition === 0 ? "als Nächstes" : `Warteschlange ${queuePosition + 1}`}
+        </Text>
       ) : played ? (
         <Text style={styles.badge}>gespielt</Text>
       ) : (
@@ -162,7 +225,7 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   rowPlayed: { opacity: 0.5 },
-  rowQueued: { backgroundColor: colors.accentSoft },
+  rowQueued: { backgroundColor: colors.successSoft },
   rowPressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
   cover: { width: 48, height: 48, borderRadius: radius.sm },
   coverEmpty: { backgroundColor: colors.faint, alignItems: "center", justifyContent: "center" },
@@ -181,4 +244,19 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: colors.surface,
   },
+  badgeQueued: { backgroundColor: colors.card, color: colors.success },
+  toast: {
+    position: "absolute",
+    left: space.md,
+    right: space.md,
+    bottom: space.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    backgroundColor: colors.ink,
+    borderRadius: radius.md,
+    paddingHorizontal: space.md,
+    paddingVertical: 12,
+  },
+  toastText: { flex: 1, fontFamily: fonts.medium, fontSize: 15, color: colors.card },
 });

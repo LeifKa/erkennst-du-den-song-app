@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Testtisch — Erkennst du den Song</title>
+    <style>
+      /*
+        Test table: the real app (Expo web build, `npm run web`) several times
+        side by side in phone-sized frames. Each frame gets ?device=<name>, so
+        it is its own "phone" with its own client id = its own team.
+      */
+      :root { --bg: #ececf1; --ink: #17171c; --muted: #6c6e7a; --frame: #17171c; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, sans-serif; }
+      header {
+        display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+        padding: 12px 16px; background: #fff; border-bottom: 1px solid #ddd;
+      }
+      header h1 { font-size: 17px; margin: 0 8px 0 0; }
+      header label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+      header input, header select { font: inherit; font-size: 13px; padding: 4px 6px; }
+      header button { font: inherit; font-size: 13px; padding: 5px 10px; cursor: pointer; }
+      .hint { font-size: 12px; color: var(--muted); flex-basis: 100%; margin: 0; }
+      main { display: flex; gap: 24px; padding: 20px 16px; overflow-x: auto; align-items: flex-start; }
+      .phone { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+      .phone .bar { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 600; }
+      .phone .bar button { font-size: 12px; padding: 2px 8px; cursor: pointer; }
+      /* The frame is drawn at real phone size and scaled down to fit the window. */
+      .shell { position: relative; }
+      .device {
+        position: absolute; top: 0; left: 0; transform-origin: top left;
+        border: 10px solid var(--frame); border-radius: 44px; overflow: hidden; background: #fff;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+      }
+      .device iframe { display: block; border: 0; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>📱 Testtisch</h1>
+      <label>App-URL <input id="app" size="26" /></label>
+      <label>Größe
+        <select id="size">
+          <option value="393x852">393 × 852 (iPhone 15 / Pixel 8)</option>
+          <option value="412x915">412 × 915 (großes Android)</option>
+          <option value="360x780">360 × 780 (kleines Android)</option>
+        </select>
+      </label>
+      <button id="add">+ Team-Handy</button>
+      <button id="remove">− Team-Handy</button>
+      <p class="hint">
+        Links der Host (hostet über den Dev-Server auf diesem PC), daneben Team-Handys. Beitreten mit dem Lobby-Code
+        — die Server-Adresse ist schon vorausgefüllt. Ein echtes Handy kann zusätzlich mitspielen: per QR-Code beim Host.
+      </p>
+    </header>
+    <main id="phones"></main>
+
+    <script>
+      const params = new URLSearchParams(location.search);
+      const appInput = document.getElementById("app");
+      const sizeSelect = document.getElementById("size");
+      const phonesEl = document.getElementById("phones");
+
+      appInput.value = params.get("app") || localStorage.getItem("phones.app") || `http://${location.hostname}:8081`;
+      sizeSelect.value = localStorage.getItem("phones.size") || sizeSelect.value;
+      let teams = Number(localStorage.getItem("phones.teams") || 2);
+
+      function geometry() {
+        const [w, h] = sizeSelect.value.split("x").map(Number);
+        const outerW = w + 20, outerH = h + 20; // + frame border
+        // Fit the height of the window (header and labels take ~150 px).
+        const scale = Math.min(1, (window.innerHeight - 150) / outerH);
+        return { outerW, outerH, scale };
+      }
+
+      function addPhone(device) {
+        const phone = document.createElement("div");
+        phone.className = "phone";
+        const src = `${appInput.value.replace(/\/$/, "")}/?device=${device}`;
+        phone.innerHTML = `
+          <div class="bar">${device === "host" ? "Host" : "Team " + device.slice(4)}
+            <button title="Neu laden">⟳</button>
+            <button title="In eigenem Tab öffnen">↗</button>
+          </div>
+          <div class="shell"><div class="device"><iframe src="${src}" allow="autoplay; camera; screen-wake-lock"></iframe></div></div>`;
+        const [reload, open] = phone.querySelectorAll("button");
+        const frame = phone.querySelector("iframe");
+        reload.onclick = () => (frame.src = src);
+        open.onclick = () => window.open(src, "_blank");
+        phonesEl.appendChild(phone);
+        layout();
+      }
+
+      /** Only sizes — the running apps in the frames keep their state. */
+      function layout() {
+        const { outerW, outerH, scale } = geometry();
+        for (const shell of phonesEl.querySelectorAll(".shell")) {
+          shell.style.width = `${outerW * scale}px`;
+          shell.style.height = `${outerH * scale}px`;
+          const device = shell.firstElementChild;
+          device.style.width = `${outerW}px`;
+          device.style.height = `${outerH}px`;
+          device.style.transform = `scale(${scale})`;
+        }
+      }
+
+      function renderAll() {
+        phonesEl.innerHTML = "";
+        addPhone("host");
+        for (let i = 1; i <= teams; i++) addPhone(`team${i}`);
+      }
+
+      function save() {
+        localStorage.setItem("phones.app", appInput.value);
+        localStorage.setItem("phones.size", sizeSelect.value);
+        localStorage.setItem("phones.teams", String(teams));
+      }
+
+      appInput.onchange = () => (save(), renderAll());
+      sizeSelect.onchange = () => (save(), layout());
+      document.getElementById("add").onclick = () => {
+        if (teams >= 8) return;
+        teams++;
+        save();
+        addPhone(`team${teams}`);
+      };
+      document.getElementById("remove").onclick = () => {
+        if (teams === 0) return;
+        teams--;
+        save();
+        phonesEl.lastElementChild.remove();
+      };
+      window.onresize = layout;
+      renderAll();
+    </script>
+  </body>
+</html>

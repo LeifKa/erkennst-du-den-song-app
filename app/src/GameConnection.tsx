@@ -56,6 +56,21 @@ export function useGameEvents(handler: (msg: ServerMessage) => void): void {
   useEffect(() => subscribe((msg) => ref.current(msg)), [subscribe]);
 }
 
+/** First WiFi/LAN address the dev server reports at /info; null if it can't be asked. */
+async function devServerLanIp(wsUrl: string): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1500);
+  try {
+    const res = await fetch(`${wsUrl.replace("ws://", "http://")}/info`, { signal: controller.signal });
+    const info = (await res.json()) as { ips?: string[] };
+    return info.ips?.[0] ?? null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 interface Membership {
   code: string;
   name: string;
@@ -163,7 +178,9 @@ export function GameConnectionProvider({ children }: { children: ReactNode }) {
       }
       url = toWsUrl(address, DEFAULT_PORT);
       const [ip, port] = url.replace("ws://", "").split(":");
-      info = { ip, port: Number(port), embedded: false };
+      // "localhost" (browser on the PC) is useless in the QR code for a phone —
+      // ask the dev server for its WiFi address.
+      info = { ip: (await devServerLanIp(url)) ?? ip, port: Number(port), embedded: false };
     }
 
     try {

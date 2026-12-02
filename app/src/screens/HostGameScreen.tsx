@@ -1,15 +1,17 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useEffect, useRef, useState } from "react";
-import { Alert, BackHandler, StyleSheet, Text, View } from "react-native";
+import { Alert, BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
 import { BuzzReveal, Confetti, JudgmentFlash, PopIn, type FlashKind } from "../effects";
 import type { RoundPhase } from "../engine/protocol";
 import { useGameConnection, useGameEvents } from "../GameConnection";
 import { useMusic } from "../host/Music";
 import { PlaybackBar } from "../host/PlaybackBar";
+import { QueueIcon } from "../host/SwipeToQueue";
 import type { ScreenProps } from "../navigation";
 import { playSfx } from "../sound";
 import { NoDeviceError } from "../spotify/api";
-import { answerColor, colors, fonts, space } from "../theme";
+import type { Track } from "../spotify/api";
+import { answerColor, colors, fonts, radius, space } from "../theme";
 import { useAnswerTimer } from "../useCountdown";
 import { Body, Button, Card, ErrorText, Row, Screen, TeamDot } from "../ui";
 import { ConnectionBanner, RoundCounter, Scoreboard, SongCard, useBuzzReveal } from "./parts";
@@ -18,7 +20,8 @@ import { ConnectionBanner, RoundCounter, Scoreboard, SongCard, useBuzzReveal } f
 const RESUME_DELAY_MS = 1300;
 
 // The host's game screen. A round with Spotify:
-//   1. line up a song (random from the pool, or hand-picked) — only the host sees it,
+//   1. line up songs (random from the pool, or hand-picked into the queue) —
+//      only the host sees them; the queue can be filled while a song plays,
 //   2. press Play: the music starts and the buzzers open (round:start),
 //   3. play/pause/seek as you like; on a buzz the music pauses by itself,
 //   4. judge right/wrong whenever you want (the countdown is only a hint);
@@ -77,7 +80,11 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
 
   useGameEvents((msg) => {
     // Host phone hangs on the Bluetooth speaker: effects here are heard by everyone.
-    if (msg.t === "buzzed") playSfx("buzz");
+    if (msg.t === "buzzed") {
+      playSfx("buzz");
+      // Picking songs for the queue meanwhile? Back here, an answer needs judging.
+      if (!navigation.isFocused()) navigation.popTo("HostGame");
+    }
     if (msg.t === "undone") setFlash((f) => ({ kind: "undone", id: (f?.id ?? 0) + 1 }));
     if (msg.t === "result") {
       setFlash((f) => ({ kind: msg.result.outcome, id: (f?.id ?? 0) + 1 }));
@@ -208,11 +215,19 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
             <SongCard song={music.queued} caption="Als Nächstes — nur für dich sichtbar 🤫" />
           </PopIn>
         )}
-        {betweenRounds && music.loggedIn && (
+        {/* Queue: everything after the song shown above (between rounds the first one is that song). */}
+        {spotifyActive && (
+          <UpNext
+            tracks={betweenRounds ? music.upNext.slice(1) : music.upNext}
+            title={betweenRounds ? "Danach" : "Als Nächstes"}
+            onRemove={music.removeFromQueue}
+          />
+        )}
+        {music.loggedIn && !lobby.decided && (
           <Row>
             {music.source && music.remaining > 0 && (
               <Button
-                title={music.queued ? "Anderer Zufallssong" : "Zufallssong"}
+                title={music.nextIsRandom ? "Anderer Zufallssong" : "Zufallssong"}
                 icon="🎲"
                 size="sm"
                 variant="secondary"
@@ -221,7 +236,7 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
               />
             )}
             <Button
-              title="Song aussuchen"
+              title={running ? "Songs einreihen" : "Song aussuchen"}
               icon="🔍"
               size="sm"
               variant="secondary"
@@ -248,6 +263,37 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
       <BuzzReveal buzz={buzz} />
       <JudgmentFlash flash={flash} />
     </>
+  );
+}
+
+/** The queue below the current song: title — artist, ✕ removes. */
+function UpNext({ tracks, title, onRemove }: { tracks: readonly Track[]; title: string; onRemove(uri: string): void }) {
+  if (tracks.length === 0) return null;
+  return (
+    <Card>
+      <Row>
+        <QueueIcon size={20} color={colors.muted} />
+        <Text style={styles.queueTitle}>
+          {title} · {tracks.length}
+        </Text>
+      </Row>
+      {tracks.map((t, i) => (
+        <Row key={t.uri} style={styles.queueRow}>
+          <Text style={styles.queueIndex}>{i + 1}</Text>
+          <Text style={styles.queueSong} numberOfLines={1}>
+            {t.title} <Text style={styles.queueArtist}>— {t.artist}</Text>
+          </Text>
+          <Pressable
+            onPress={() => onRemove(t.uri)}
+            hitSlop={10}
+            accessibilityLabel={`${t.title} aus der Warteschlange entfernen`}
+            style={({ pressed }) => [styles.queueRemove, pressed && styles.pressed]}
+          >
+            <Text style={styles.queueRemoveText}>✕</Text>
+          </Pressable>
+        </Row>
+      ))}
+    </Card>
   );
 }
 
@@ -346,4 +392,19 @@ const styles = StyleSheet.create({
   big: { fontFamily: fonts.bold, fontSize: 26, color: colors.ink },
   countdown: { fontFamily: fonts.bold, fontSize: 34, color: colors.ink, minWidth: 44, textAlign: "right" },
   judge: { flexDirection: "row", gap: space.sm, alignItems: "flex-end" },
+  queueTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.muted },
+  queueRow: { gap: space.sm },
+  queueIndex: { fontFamily: fonts.medium, fontSize: 14, color: colors.muted, width: 18, textAlign: "right" },
+  queueSong: { flex: 1, fontFamily: fonts.bold, fontSize: 15, color: colors.ink },
+  queueArtist: { fontFamily: fonts.regular, color: colors.muted },
+  queueRemove: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.card,
+  },
+  queueRemoveText: { fontSize: 13, color: colors.muted },
+  pressed: { opacity: 0.6 },
 });
