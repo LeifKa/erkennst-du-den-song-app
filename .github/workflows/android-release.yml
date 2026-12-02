@@ -22,6 +22,10 @@ on:
         description: "Was ist neu? (erscheint im Release)"
         required: false
         default: ""
+      build_id:
+        description: "Optional: fertigen EAS-Build wiederverwenden (Build-ID von expo.dev) statt neu zu bauen"
+        required: false
+        default: ""
   push:
     tags: ["apk-*"]
 
@@ -40,9 +44,9 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -57,13 +61,27 @@ jobs:
       - run: npm ci
 
       - name: APK auf EAS bauen (Profil preview)
-        run: |
-          eas build --platform android --profile preview --non-interactive --wait --json > build.json
-          echo "APK_URL=$(jq -r '.[0].artifacts.buildUrl' build.json)" >> "$GITHUB_ENV"
-          echo "BUILD_PAGE=https://expo.dev/accounts/$(jq -r '.expo.owner' app.json)/projects/$(jq -r '.expo.slug' app.json)/builds/$(jq -r '.[0].id' build.json)" >> "$GITHUB_ENV"
+        if: github.event.inputs.build_id == ''
+        run: eas build --platform android --profile preview --non-interactive --wait --json | jq '.[0]' > build.json
+
+      # A rerun after a failed release step does not need a new build (EAS quota):
+      # pass the id of the finished build instead.
+      - name: Vorhandenen EAS-Build holen
+        if: github.event.inputs.build_id != ''
+        env:
+          BUILD_ID: ${{ github.event.inputs.build_id }}
+        run: eas build:view "$BUILD_ID" --json > build.json
 
       - name: APK herunterladen
-        run: curl --fail --location --output erkennst-du-den-song.apk "$APK_URL"
+        run: |
+          STATUS=$(jq -r '.status' build.json)
+          PLATFORM=$(jq -r '.platform' build.json)
+          if [ "$STATUS" != "FINISHED" ] || [ "$PLATFORM" != "ANDROID" ]; then
+            echo "::error::EAS-Build ist nicht fertig oder kein Android-Build (Status $STATUS, Plattform $PLATFORM)"
+            exit 1
+          fi
+          curl --fail --location --retry 3 --output erkennst-du-den-song.apk "$(jq -r '.artifacts.buildUrl' build.json)"
+          ls -lh erkennst-du-den-song.apk
 
       - name: GitHub-Release anlegen
         env:
@@ -72,16 +90,29 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then TAG="$GITHUB_REF_NAME"; else TAG="apk-$(date -u +%Y-%m-%d-%H%M)"; fi
           VERSION=$(jq -r '.expo.version' app.json)
+          BUILD_PAGE="https://expo.dev/accounts/$(jq -r '.expo.owner' app.json)/projects/$(jq -r '.expo.slug' app.json)/builds/$(jq -r '.id' build.json)"
           {
-            [ -n "$NOTES_INPUT" ] && printf '%s\n\n' "$NOTES_INPUT"
+            if [ -n "$NOTES_INPUT" ]; then printf '%s\n\n' "$NOTES_INPUT"; fi
             echo "**Installieren (Android):** [erkennst-du-den-song.apk](https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/erkennst-du-den-song.apk)"
             echo
             echo "App-Version $VERSION · Commit ${GITHUB_SHA::7} · [EAS-Build]($BUILD_PAGE)"
             echo
             echo "Spätere JS-Änderungen kommen per OTA-Update (Einstellungen → Nach Update suchen)."
           } > notes.md
-          gh release create "$TAG" erkennst-du-den-song.apk \
-            --target "$GITHUB_SHA" \
-            --title "Android $VERSION ($(date -u +%d.%m.%Y))" \
-            --notes-file notes.md \
-            --latest
+          echo "Release $TAG für $GITHUB_REPOSITORY"
+          # GitHub's API has hiccups now and then: a few attempts before giving up.
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              gh release upload "$TAG" erkennst-du-den-song.apk --clobber --repo "$GITHUB_REPOSITORY" && exit 0
+            elif gh release create "$TAG" erkennst-du-den-song.apk \
+                --repo "$GITHUB_REPOSITORY" \
+                --target "$GITHUB_SHA" \
+                --title "Android $VERSION ($(date -u +%d.%m.%Y))" \
+                --notes-file notes.md \
+                --latest; then
+              exit 0
+            fi
+            echo "::warning::Versuch $attempt fehlgeschlagen, neuer Versuch in 20 s"
+            sleep 20
+          done
+          exit 1
