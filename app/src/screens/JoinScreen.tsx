@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { findLobby, useLobbyBrowser, type FoundLobby } from "../discovery";
 import { useGameConnection } from "../GameConnection";
-import type { JoinTarget } from "../links";
+import type { JoinTarget } from "../net/links";
 import type { ScreenProps } from "../navigation";
 import { chooseJoinRoute } from "../net/joinRoute";
 import { loadName, loadServerAddress, saveName, saveServerAddress } from "../storage";

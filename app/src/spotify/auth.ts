@@ -3,7 +3,7 @@ import * as AuthSession from "expo-auth-session";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
-import { APP_SCHEME } from "../links";
+import { APP_SCHEME } from "../net/links";
 
 // Spotify login for the host (OAuth 2.0 Authorization Code + PKCE).
 //

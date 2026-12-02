@@ -1,5 +1,5 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import type { JoinTarget } from "./links";
+import type { JoinTarget } from "./net/links";
 
 /** A list of Spotify songs to browse (MusicTracks screen). */
 export type TrackList =

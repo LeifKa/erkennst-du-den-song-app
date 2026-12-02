@@ -56,6 +56,8 @@ const MAX_MESSAGE_BYTES = 1024 * 1024;
 const PING_INTERVAL_MS = 10_000;
 const IDLE_TIMEOUT_MS = 30_000;
 
+const STATUS_TEXT: Record<number, string> = { 200: "OK", 404: "Not Found", 500: "Internal Server Error" };
+
 const OP_CONTINUATION = 0x0;
 const OP_TEXT = 0x1;
 const OP_BINARY = 0x2;
@@ -74,6 +76,13 @@ export interface RawSocket {
   destroy(): unknown;
 }
 
+export interface HttpResponse {
+  status?: number;
+  /** Content-Type, e.g. "text/html; charset=utf-8". */
+  type: string;
+  body: string;
+}
+
 export interface WsConnection {
   readonly id: string;
   send(text: string): void;
@@ -86,8 +95,12 @@ export interface WsServerOptions {
   onOpen(conn: WsConnection): void;
   onMessage(conn: WsConnection, text: string): void;
   onClose(conn: WsConnection): void;
-  /** Body returned to plain HTTP requests (e.g. a browser opening the URL). */
-  httpBody?: string;
+  /**
+   * Answers plain HTTP GET requests (a browser opening the URL), e.g. the
+   * browser buzzer page. `path` includes the query string. Return null for 404.
+   * Without a handler every plain request gets a short text reply.
+   */
+  http?(path: string): HttpResponse | null;
   /** Connection lifecycle trace (accepted, handshake, errors) for diagnosing failed connects. */
   debug?(line: string): void;
 }
@@ -171,12 +184,7 @@ class Connection implements WsConnection {
     this.trace(`Anfrage: ${head.split("\r\n", 1)[0]}${key ? " (WebSocket)" : ""}`);
 
     if (headers["upgrade"]?.toLowerCase() !== "websocket" || !key) {
-      const body = this.opts.httpBody ?? "WebSocket endpoint";
-      const res =
-        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n" +
-        `Content-Length: ${Buffer.byteLength(body, "utf8")}\r\nConnection: close\r\n\r\n${body}`;
-      this.socket.write(Buffer.from(res, "utf8"));
-      this.teardown(true);
+      this.answerHttp(head.split("\r\n", 1)[0]);
       return;
     }
 
@@ -199,6 +207,28 @@ class Connection implements WsConnection {
         this.trace(`Handshake-Fehler: ${err instanceof Error ? err.message : String(err)}`);
         this.teardown();
       });
+  }
+
+  /** One plain HTTP reply, then close (no keep-alive: the browser simply opens a new connection). */
+  private answerHttp(requestLine: string): void {
+    const [method = "", path = "/"] = requestLine.split(" ");
+    let res: HttpResponse | null = { type: "text/plain; charset=utf-8", body: "WebSocket endpoint" };
+    if (this.opts.http) {
+      try {
+        res = method === "GET" || method === "HEAD" ? this.opts.http(path) : null;
+      } catch (err) {
+        this.trace(`HTTP-Fehler: ${err instanceof Error ? err.message : String(err)}`);
+        res = { status: 500, type: "text/plain; charset=utf-8", body: "Interner Fehler" };
+      }
+    }
+    res ??= { status: 404, type: "text/plain; charset=utf-8", body: "Nicht gefunden" };
+    const status = res.status ?? 200;
+    const body = Buffer.from(method === "HEAD" ? "" : res.body, "utf8");
+    const head =
+      `HTTP/1.1 ${status} ${STATUS_TEXT[status] ?? "OK"}\r\nContent-Type: ${res.type}\r\n` +
+      `Content-Length: ${Buffer.byteLength(res.body, "utf8")}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n`;
+    this.socket.write(Buffer.concat([Buffer.from(head, "latin1"), body]));
+    this.teardown(true);
   }
 
   private readFrames(): void {

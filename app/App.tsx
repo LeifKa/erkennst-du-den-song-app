@@ -17,7 +17,7 @@ import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GameConnectionProvider, useGameConnection } from "./src/GameConnection";
 import { MusicProvider } from "./src/host/Music";
-import { parseJoinLink } from "./src/links";
+import { parseJoinLink } from "./src/net/links";
 import type { RootStackParamList } from "./src/navigation";
 import { BuzzerScreen } from "./src/screens/BuzzerScreen";
 import { HistoryDetailScreen, HistoryScreen } from "./src/screens/HistoryScreen";

@@ -5,7 +5,7 @@ import QRCode from "react-native-qrcode-svg";
 import { SETTINGS_LIMITS, type ScoringMode, type Settings, type WinMode } from "../engine/protocol";
 import { useGameConnection } from "../GameConnection";
 import { useMusic } from "../host/Music";
-import { buildJoinLink } from "../links";
+import { buildWebJoinLink } from "../net/links";
 import type { ScreenProps } from "../navigation";
 import { colors, fonts, radius, space } from "../theme";
 import { Body, Button, Card, ErrorText, Heading, Label, Screen, Segmented, Stepper } from "../ui";
@@ -28,7 +28,7 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
 
   if (!lobby) return null;
   const settings = lobby.settings;
-  const link = hostInfo?.ip ? buildJoinLink({ host: hostInfo.ip, port: hostInfo.port, code: lobby.code }) : null;
+  const link = hostInfo?.ip ? buildWebJoinLink({ host: hostInfo.ip, port: hostInfo.port, code: lobby.code }) : null;
   const activeTeams = lobby.teams.filter((t) => t.connected);
   const readyTeams = activeTeams.filter((t) => t.ready).length;
   const solo = lobby.teams.length === 0; // the host tries the app alone
@@ -106,7 +106,8 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
             </Body>
           )}
           <Body muted style={styles.center}>
-            QR-Code scannen oder in der App unter „Mitspielen“ wählen
+            Mit der Handykamera scannen: Der Buzzer läuft im Browser, auch ohne App und auf dem iPhone. Mit
+            App: „Mitspielen“ → QR-Code scannen.
             {hostInfo?.ip ? `\n${hostInfo.ip}:${hostInfo.port}` : ""}
             {hostInfo && !hostInfo.embedded ? " (Dev-Server)" : ""}
           </Body>

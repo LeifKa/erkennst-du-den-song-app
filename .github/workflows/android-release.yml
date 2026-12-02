@@ -1,0 +1,87 @@
+# Builds the Android APK on EAS and publishes it as a GitHub release.
+#
+# Result: one link that never changes and always points at the newest APK
+#   https://github.com/LeifKa/Erkennst_du_den_Song-App/releases/latest/download/erkennst-du-den-song.apk
+# (the app shows it as a QR code under Einstellungen → App weitergeben).
+#
+# Start it: GitHub → Actions → "Android-APK veröffentlichen" → Run workflow,
+# or push a tag starting with "apk-" (git tag apk-2026-12-02 && git push origin apk-2026-12-02).
+#
+# Only needed for native changes (new native module, permissions, icon, new
+# `version` in app.json). Plain JS changes reach installed apps via
+# `npm run update` (OTA, channel "preview" = the channel of this build).
+#
+# Needs the repository secret EXPO_TOKEN (expo.dev → Account settings → Access tokens).
+
+name: Android-APK veröffentlichen
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "Was ist neu? (erscheint im Release)"
+        required: false
+        default: ""
+  push:
+    tags: ["apk-*"]
+
+permissions:
+  contents: write # create the release
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120 # free EAS builds can wait in the queue for a while
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: EAS CLI einrichten
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - run: npm ci
+
+      - name: APK auf EAS bauen (Profil preview)
+        run: |
+          eas build --platform android --profile preview --non-interactive --wait --json > build.json
+          echo "APK_URL=$(jq -r '.[0].artifacts.buildUrl' build.json)" >> "$GITHUB_ENV"
+          echo "BUILD_PAGE=https://expo.dev/accounts/$(jq -r '.expo.owner' app.json)/projects/$(jq -r '.expo.slug' app.json)/builds/$(jq -r '.[0].id' build.json)" >> "$GITHUB_ENV"
+
+      - name: APK herunterladen
+        run: curl --fail --location --output erkennst-du-den-song.apk "$APK_URL"
+
+      - name: GitHub-Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES_INPUT: ${{ github.event.inputs.notes }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then TAG="$GITHUB_REF_NAME"; else TAG="apk-$(date -u +%Y-%m-%d-%H%M)"; fi
+          VERSION=$(jq -r '.expo.version' app.json)
+          {
+            [ -n "$NOTES_INPUT" ] && printf '%s\n\n' "$NOTES_INPUT"
+            echo "**Installieren (Android):** [erkennst-du-den-song.apk](https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/erkennst-du-den-song.apk)"
+            echo
+            echo "App-Version $VERSION · Commit ${GITHUB_SHA::7} · [EAS-Build]($BUILD_PAGE)"
+            echo
+            echo "Spätere JS-Änderungen kommen per OTA-Update (Einstellungen → Nach Update suchen)."
+          } > notes.md
+          gh release create "$TAG" erkennst-du-den-song.apk \
+            --target "$GITHUB_SHA" \
+            --title "Android $VERSION ($(date -u +%d.%m.%Y))" \
+            --notes-file notes.md \
+            --latest

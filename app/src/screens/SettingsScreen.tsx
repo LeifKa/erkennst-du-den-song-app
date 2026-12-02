@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Linking, StyleSheet, Text } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
+import QRCode from "react-native-qrcode-svg";
 import { runningVersion, updateNow } from "../appVersion";
 import { useMusic } from "../host/Music";
+import { APP_DOWNLOAD_URL } from "../net/links";
 import { canDiscover, canHostOnDevice, isExpoGo } from "../native";
 import { spotifyRedirectUri } from "../spotify/auth";
 import {
@@ -12,7 +14,7 @@ import {
   saveServerAddress,
   saveSpotifyClientId,
 } from "../storage";
-import { colors, fonts } from "../theme";
+import { colors, fonts, radius, space } from "../theme";
 import { Body, Button, Card, ErrorText, Heading, Input, Label, Screen } from "../ui";
 
 export function SettingsScreen() {
@@ -132,6 +134,16 @@ export function SettingsScreen() {
         </Body>
       </Card>
 
+      <Heading>App weitergeben</Heading>
+      <Card color={colors.surface} style={styles.center}>
+        <View style={styles.qr}>
+          <QRCode value={APP_DOWNLOAD_URL} size={160} color={colors.ink} backgroundColor={colors.card} />
+        </View>
+        <Body muted style={[styles.small, styles.centerText]}>
+          Immer die neueste Android-App. Zum Mitspielen reicht auch der Browser: einfach den Lobby-QR-Code scannen.
+        </Body>
+      </Card>
+
       <Heading>App-Version</Heading>
       <Card color={colors.surface}>
         <Text selectable style={styles.mono}>
@@ -155,4 +167,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   small: { fontSize: 13 },
+  center: { alignItems: "center" },
+  centerText: { textAlign: "center" },
+  qr: { padding: space.sm, backgroundColor: colors.card, borderRadius: radius.md },
 });

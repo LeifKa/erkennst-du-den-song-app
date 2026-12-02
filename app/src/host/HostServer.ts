@@ -2,6 +2,8 @@ import * as Crypto from "expo-crypto";
 import * as Network from "expo-network";
 import { GameServer } from "../engine/game";
 import { DEFAULT_PORT, SERVICE_TYPE } from "../engine/protocol";
+import { BUZZER_PAGE_HTML } from "../net/buzzerPage";
+import { WEB_JOIN_PATH } from "../net/links";
 import { createWsServer, type RawSocket, type WsConnection } from "../net/wsServer";
 import { canDiscover, loadTcpSockets, loadZeroconf } from "../native";
 
@@ -91,7 +93,12 @@ export async function startEmbeddedServer(): Promise<RunningServer> {
       conns.delete(conn.id);
       game.disconnect(conn.id);
     },
-    httpBody: "Erkennst du den Song — Spielserver. Tritt mit der App bei!",
+    // Browser buzzer for players without the app (iPhones too): the QR code points here.
+    http(path) {
+      const route = path.split("?")[0];
+      if (route === WEB_JOIN_PATH || route === "/") return { type: "text/html; charset=utf-8", body: BUZZER_PAGE_HTML };
+      return null;
+    },
     debug: diag,
   });
 

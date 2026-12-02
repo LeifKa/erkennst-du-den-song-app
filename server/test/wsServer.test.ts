@@ -25,7 +25,7 @@ describe("wsServer", () => {
         else conn.send(`echo:${text}`);
       },
       onClose: (conn) => closed.push(conn.id),
-      httpBody: "hi browser",
+      http: (path) => (path.startsWith("/page") ? { type: "text/html; charset=utf-8", body: `hi browser ${path} ä` } : null),
     });
     server = createServer((socket) => handle(socket));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -98,9 +98,19 @@ describe("wsServer", () => {
     assert.equal(closed.length, before + 1);
   });
 
-  it("answers plain HTTP requests", async () => {
-    const res = await fetch(url.replace("ws:", "http:"));
-    assert.equal(await res.text(), "hi browser");
+  it("answers plain HTTP requests via the handler, 404 otherwise", async () => {
+    const base = url.replace("ws:", "http:");
+    const res = await fetch(`${base}/page?code=AB`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(await res.text(), "hi browser /page?code=AB ä"); // Content-Length counts UTF-8 bytes
+    const missing = await fetch(`${base}/favicon.ico`);
+    assert.equal(missing.status, 404);
+    await missing.text();
+    // The WebSocket side still works after plain requests.
+    const c = await open();
+    assert.match(await c.next(), /"hello"/);
+    c.ws.close();
   });
 
   // On the phone, Buffer is the npm `buffer` polyfill and subarray() returns a

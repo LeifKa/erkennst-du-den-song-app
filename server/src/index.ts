@@ -9,11 +9,17 @@ import { WebSocketServer, type WebSocket } from "ws";
 // the host phone. This dev server is just another shell around the same code.
 import { GameServer, randomId } from "../../app/src/engine/game";
 import { DEFAULT_PORT, SERVICE_TYPE } from "../../app/src/engine/protocol";
+import { BUZZER_PAGE_HTML } from "../../app/src/net/buzzerPage";
+import { WEB_JOIN_PATH } from "../../app/src/net/links";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? DEFAULT_PORT);
 
 const app = express();
+// The browser buzzer, as the host phone serves it (the QR code points here).
+app.get(WEB_JOIN_PATH, (_req, res) => {
+  res.set("Cache-Control", "no-store").type("html").send(BUZZER_PAGE_HTML);
+});
 app.use(express.static(join(__dirname, "..", "public")));
 // The app (in the browser or Expo Go) asks for the WiFi address, so the QR
 // code it shows points phones at this PC instead of "localhost".
