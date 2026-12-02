@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, Dimensions, Easing, Pressable, StyleSheet, Text, View } from "react-native";
-import { colors, fonts, teamColors } from "./theme";
+import Svg, { Circle } from "react-native-svg";
+import { useReducedMotion } from "./motion";
+import { answerColor, colors, fonts, teamColor, teamColors, teamInk } from "./theme";
 
 // Animations, built on React Native's own Animated API (no extra native
 // dependency). useNativeDriver moves the work off the JS thread, so the
@@ -32,7 +34,7 @@ function ConfettiBurst() {
         spin: (Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 540),
         size: 8 + Math.random() * 8,
         round: i % 3 === 0,
-        color: teamColors[i % teamColors.length],
+        color: i % 4 === 0 ? colors.primary : teamColors[i % teamColors.length],
       })),
     [width],
   );
@@ -107,14 +109,14 @@ export function PopIn({ children, delay = 0 }: { children: ReactNode; delay?: nu
 export type FlashKind = "correct" | "wrong" | "undone";
 
 const FLASH: Record<FlashKind, { icon: string; text: string; color: string }> = {
-  correct: { icon: "✓", text: "Richtig!", color: colors.mint },
-  wrong: { icon: "✗", text: "Falsch!", color: colors.danger },
-  undone: { icon: "↩", text: "Zurückgenommen", color: colors.yellow },
+  correct: { icon: "✓", text: "Richtig", color: colors.success },
+  wrong: { icon: "✗", text: "Falsch", color: colors.danger },
+  undone: { icon: "↩", text: "Zurückgenommen", color: colors.muted },
 };
 
 /**
- * Big stamp over the whole screen right after the host judged: pops in,
- * stays a moment, fades out. Shown on every device at the same time.
+ * Stamp over the whole screen right after the host judged: pops in, stays
+ * a moment, fades out. Shown on every device at the same time.
  */
 export function JudgmentFlash({ flash }: { flash: { kind: FlashKind; id: number } | null }) {
   if (!flash) return null;
@@ -122,42 +124,117 @@ export function JudgmentFlash({ flash }: { flash: { kind: FlashKind; id: number 
 }
 
 function FlashStamp({ kind }: { kind: FlashKind }) {
-  const scale = useRef(new Animated.Value(0.3)).current;
+  const scale = useRef(new Animated.Value(0.6)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.sequence([
       Animated.parallel([
-        Animated.spring(scale, { toValue: 1, friction: 4, tension: 140, useNativeDriver: true }),
+        Animated.spring(scale, { toValue: 1, friction: 5, tension: 160, useNativeDriver: true }),
         Animated.timing(opacity, { toValue: 1, duration: 120, useNativeDriver: true }),
       ]),
       Animated.delay(900),
-      Animated.timing(opacity, { toValue: 0, duration: 350, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 0, duration: 300, useNativeDriver: true }),
     ]).start();
   }, [scale, opacity]);
   const { icon, text, color } = FLASH[kind];
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, flashStyles.center]}>
-      <Animated.View style={[flashStyles.stamp, { backgroundColor: color, opacity, transform: [{ scale }, { rotate: "-6deg" }] }]}>
-        <Text style={flashStyles.icon}>{icon}</Text>
-        <Text style={flashStyles.text}>{text}</Text>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, flashStyles.center, { opacity }]}>
+      <Animated.View style={[flashStyles.stamp, { transform: [{ scale }] }]}>
+        <View style={[flashStyles.iconDisk, { backgroundColor: color }]}>
+          <Text style={flashStyles.icon}>{icon}</Text>
+        </View>
+        <Text style={[flashStyles.text, { color }]}>{text}</Text>
       </Animated.View>
-    </View>
+    </Animated.View>
   );
 }
 
 const flashStyles = StyleSheet.create({
-  center: { alignItems: "center", justifyContent: "center" },
+  center: { alignItems: "center", justifyContent: "center", backgroundColor: "rgba(15,15,20,0.25)" },
   stamp: {
     alignItems: "center",
-    paddingVertical: 18,
-    paddingHorizontal: 34,
+    gap: 10,
+    paddingVertical: 24,
+    paddingHorizontal: 40,
     borderRadius: 28,
-    borderWidth: 4,
-    borderBottomWidth: 12,
-    borderColor: colors.ink,
+    backgroundColor: colors.card,
+    elevation: 12,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 8 },
   },
-  icon: { fontFamily: fonts.bold, fontSize: 84, lineHeight: 92, color: colors.ink },
-  text: { fontFamily: fonts.bold, fontSize: 30, color: colors.ink },
+  iconDisk: { width: 92, height: 92, borderRadius: 46, alignItems: "center", justifyContent: "center" },
+  icon: { fontFamily: fonts.bold, fontSize: 54, lineHeight: 62, color: colors.card },
+  text: { fontFamily: fonts.bold, fontSize: 28 },
+});
+
+// ---------- buzz reveal ----------
+
+export type BuzzInfo = { id: number; name: string; color: number; mine: boolean };
+
+/**
+ * The moment someone buzzes: a circle in the buzzing team's color grows
+ * from the middle until it covers the screen, shows the team name, then
+ * fades. Everyone in the room sees at once who was first.
+ */
+export function BuzzReveal({ buzz }: { buzz: BuzzInfo | null }) {
+  if (!buzz) return null;
+  return <BuzzWave key={buzz.id} name={buzz.name} color={buzz.color} mine={buzz.mine} />;
+}
+
+function BuzzWave({ name, color, mine }: { name: string; color: number; mine: boolean }) {
+  const reduced = useReducedMotion();
+  const { width, height } = Dimensions.get("window");
+  const diameter = Math.hypot(width, height) * 1.05;
+  const grow = useRef(new Animated.Value(0)).current;
+  const fade = useRef(new Animated.Value(1)).current;
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    // Reduced motion: no growing circle, the color simply appears.
+    const anim = Animated.sequence([
+      Animated.timing(grow, {
+        toValue: 1,
+        duration: reduced ? 1 : 380,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.delay(650),
+      Animated.timing(fade, { toValue: 0, duration: 300, useNativeDriver: true }),
+    ]);
+    // Only a finished run hides the wave; stop() (re-render, unmount) must not.
+    anim.start(({ finished }) => finished && setDone(true));
+    return () => anim.stop();
+  }, [grow, fade, reduced]);
+
+  if (done) return null;
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, revealStyles.center, { opacity: fade }]}>
+      <Animated.View
+        style={{
+          position: "absolute",
+          width: diameter,
+          height: diameter,
+          borderRadius: diameter / 2,
+          backgroundColor: teamColor(color),
+          transform: [{ scale: grow }],
+        }}
+      />
+      <Animated.View style={{ alignItems: "center", opacity: grow, paddingHorizontal: 24 }}>
+        <Text style={[revealStyles.small, { color: teamInk(color) }]}>{mine ? "Ihr wart am schnellsten" : "Gebuzzert hat"}</Text>
+        <Text style={[revealStyles.name, { color: teamInk(color) }]} numberOfLines={2}>
+          {name}
+        </Text>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+const revealStyles = StyleSheet.create({
+  center: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  small: { fontFamily: fonts.medium, fontSize: 18, opacity: 0.8 },
+  name: { fontFamily: fonts.bold, fontSize: 42, lineHeight: 48, textAlign: "center" },
 });
 
 // ---------- victory ----------
@@ -169,11 +246,12 @@ const CELEBRATION_MS = 7000;
  * bouncing trophy and several confetti waves. Disappears by itself (or on
  * tap) and leaves the podium behind it.
  */
-export function WinnerCelebration({ color, teamName }: { color: string; teamName: string }) {
+export function WinnerCelebration({ color, teamName }: { color: number; teamName: string }) {
   const [visible, setVisible] = useState(true);
   const [wave, setWave] = useState(1);
   const bounce = useRef(new Animated.Value(0)).current;
   const enter = useRef(new Animated.Value(0)).current;
+  const ink = teamInk(color);
 
   useEffect(() => {
     Animated.spring(enter, { toValue: 1, friction: 5, tension: 80, useNativeDriver: true }).start();
@@ -196,7 +274,10 @@ export function WinnerCelebration({ color, teamName }: { color: string; teamName
 
   if (!visible) return null;
   return (
-    <Pressable style={[StyleSheet.absoluteFill, winStyles.backdrop, { backgroundColor: color }]} onPress={() => setVisible(false)}>
+    <Pressable
+      style={[StyleSheet.absoluteFill, winStyles.backdrop, { backgroundColor: teamColor(color) }]}
+      onPress={() => setVisible(false)}
+    >
       <Animated.View style={[winStyles.center, { opacity: enter, transform: [{ scale: enter }] }]}>
         <Animated.Text
           style={[
@@ -211,11 +292,11 @@ export function WinnerCelebration({ color, teamName }: { color: string; teamName
         >
           🏆
         </Animated.Text>
-        <Text style={winStyles.title}>Ihr habt gewonnen!</Text>
-        <Text style={winStyles.name} numberOfLines={2}>
+        <Text style={[winStyles.title, { color: ink }]}>Ihr habt gewonnen!</Text>
+        <Text style={[winStyles.name, { color: ink }]} numberOfLines={2}>
           {teamName}
         </Text>
-        <Text style={winStyles.hint}>Tippen zum Weiter</Text>
+        <Text style={[winStyles.hint, { color: ink }]}>Tippen zum Weiter</Text>
       </Animated.View>
       <Confetti trigger={wave} />
     </Pressable>
@@ -226,132 +307,71 @@ const winStyles = StyleSheet.create({
   backdrop: { alignItems: "center", justifyContent: "center", padding: 24 },
   center: { alignItems: "center", gap: 8 },
   trophy: { fontSize: 130 },
-  title: { fontFamily: fonts.bold, fontSize: 38, color: colors.ink, textAlign: "center" },
-  name: { fontFamily: fonts.bold, fontSize: 26, color: colors.ink, textAlign: "center", opacity: 0.8 },
-  hint: { fontFamily: fonts.medium, fontSize: 15, color: colors.ink, opacity: 0.6, marginTop: 24 },
+  title: { fontFamily: fonts.bold, fontSize: 38, textAlign: "center" },
+  name: { fontFamily: fonts.bold, fontSize: 26, textAlign: "center", opacity: 0.85 },
+  hint: { fontFamily: fonts.medium, fontSize: 15, opacity: 0.65, marginTop: 24 },
 });
 
 // ---------- answer timer ----------
 
 /**
- * The big countdown the buzzing team sees instead of its buzzer. Pulses in
- * the last seconds; at 0 it stays put — the host decides, not the clock.
+ * The countdown the buzzing team sees instead of its buzzer: a white disk
+ * with a ring that runs empty and turns from green to red. At 0 it stays
+ * put — the host decides, not the clock.
  */
-export function BigTimer({ seconds, size, caption }: { seconds: number; size: number; caption: string }) {
+export function BigTimer({
+  seconds,
+  fraction,
+  size,
+  caption,
+}: {
+  seconds: number;
+  fraction: number;
+  size: number;
+  caption: string;
+}) {
   const pulse = useRef(new Animated.Value(1)).current;
   const urgent = seconds > 0 && seconds <= 3;
   useEffect(() => {
     if (!urgent) return;
-    pulse.setValue(1.08);
+    pulse.setValue(1.06);
     Animated.spring(pulse, { toValue: 1, friction: 3, tension: 160, useNativeDriver: true }).start();
   }, [seconds, urgent, pulse]);
+
+  const stroke = size * 0.06;
+  const r = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * r;
+  const f = Math.max(0, Math.min(1, fraction));
+  const color = answerColor(f);
+
   return (
-    <Animated.View
-      style={[
-        buzzerStyles.button,
-        { width: size, height: size, borderRadius: size / 2, backgroundColor: colors.card, transform: [{ scale: pulse }] },
-      ]}
-    >
-      <Text style={[buzzerStyles.labelDark, { fontFamily: fonts.bold, fontSize: size * 0.42, lineHeight: size * 0.5 }]}>
-        {seconds}
-      </Text>
-      <Text style={[buzzerStyles.sublabel, { textAlign: "center", paddingHorizontal: size * 0.12 }]}>{caption}</Text>
+    <Animated.View style={{ width: size, height: size, transform: [{ scale: pulse }] }}>
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        <Circle cx={size / 2} cy={size / 2} r={r + stroke / 2} fill={colors.card} />
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={colors.faint} strokeWidth={stroke} fill="none" />
+        <Circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          fill="none"
+          strokeDasharray={`${circumference} ${circumference}`}
+          strokeDashoffset={circumference * (1 - f)}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </Svg>
+      <View style={timerStyles.center}>
+        <Text style={[timerStyles.seconds, { fontSize: size * 0.36, lineHeight: size * 0.42, color }]}>{seconds}</Text>
+        <Text style={[timerStyles.caption, { paddingHorizontal: size * 0.16 }]}>{caption}</Text>
+      </View>
     </Animated.View>
   );
 }
 
-// ---------- the buzzer ----------
-
-export type BuzzerLook = "ready" | "disabled" | "mine" | "locked";
-
-const BUZZER_COLORS: Record<BuzzerLook, string> = {
-  ready: colors.primary,
-  disabled: colors.disabled,
-  mine: colors.yellow,
-  locked: colors.disabled,
-};
-
-/**
- * The big round buzzer. Breathes gently while open, squishes on press.
- * onPressIn instead of onPress: the buzz goes out the moment the finger
- * touches the glass — every millisecond counts when the server decides
- * by arrival order.
- */
-export function BuzzerButton({
-  look,
-  label,
-  sublabel,
-  onBuzz,
-  size = 260,
-}: {
-  look: BuzzerLook;
-  label: string;
-  sublabel?: string;
-  onBuzz(): void;
-  size?: number;
-}) {
-  const breathe = useRef(new Animated.Value(1)).current;
-  const press = useRef(new Animated.Value(1)).current;
-  const enabled = look === "ready";
-
-  useEffect(() => {
-    if (!enabled) {
-      breathe.setValue(1);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathe, { toValue: 1.05, duration: 700, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(breathe, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [enabled, breathe]);
-
-  const squish = (to: number) =>
-    Animated.spring(press, { toValue: to, friction: 4, tension: 300, useNativeDriver: true }).start();
-
-  return (
-    <Animated.View style={{ transform: [{ scale: Animated.multiply(breathe, press) }] }}>
-      <Pressable
-        disabled={!enabled}
-        onPressIn={() => {
-          squish(0.9);
-          onBuzz();
-        }}
-        onPressOut={() => squish(1)}
-        style={[
-          buzzerStyles.button,
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            backgroundColor: BUZZER_COLORS[look],
-          },
-        ]}
-      >
-        <View style={[buzzerStyles.shine, { width: size * 0.5, height: size * 0.18, borderRadius: size }]} />
-        <Text style={[buzzerStyles.label, look !== "ready" && buzzerStyles.labelDark, { fontSize: size * 0.2 }]}>
-          {label}
-        </Text>
-        {sublabel ? <Text style={buzzerStyles.sublabel}>{sublabel}</Text> : null}
-      </Pressable>
-    </Animated.View>
-  );
-}
-
-const buzzerStyles = StyleSheet.create({
-  button: {
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 4,
-    borderBottomWidth: 12,
-    borderColor: colors.ink,
-  },
-  shine: { position: "absolute", top: "14%", backgroundColor: "rgba(255,255,255,0.35)" },
-  label: { fontFamily: fonts.bold, color: colors.card, letterSpacing: 4 },
-  labelDark: { color: colors.ink },
-  sublabel: { fontFamily: fonts.medium, color: colors.ink, fontSize: 16, marginTop: -4 },
+const timerStyles = StyleSheet.create({
+  center: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" },
+  seconds: { fontFamily: fonts.bold },
+  caption: { fontFamily: fonts.medium, fontSize: 15, color: colors.muted, textAlign: "center" },
 });
-

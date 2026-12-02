@@ -1,36 +1,62 @@
-// Design tokens. "Schlicht, aber verspielt": warm paper background, one ink
-// color for text and outlines, bright candy accents, rounded Fredoka font and
-// chunky outlined shapes with a thick bottom edge that squishes when pressed.
+// Design tokens.
+//
+// Two worlds:
+//  - Host and menus: plain and light. White page, soft grey surfaces instead
+//    of outlines, one accent — the buzzer red.
+//  - Team phones: the whole screen is the team color, so you can see across
+//    the room who is who. The buzzer on top is the same red for everyone;
+//    the team colors are picked to stand out against that red (no reds,
+//    oranges or pinks).
 
 export const colors = {
-  bg: "#FFF6E9",
+  bg: "#FFFFFF",
+  /** Grouped content (cards, lists) on the white page. */
+  surface: "#F3F3F6",
+  /** Pure white, for content on colored backgrounds and text on the accent. */
   card: "#FFFFFF",
-  ink: "#2B2340",
-  muted: "#7A6F8F",
-  faint: "#EFE6D8",
-  primary: "#FF5C8A",
-  yellow: "#FFC84A",
-  mint: "#34D1A0",
-  sky: "#4DA8FF",
-  lilac: "#A98BFF",
-  danger: "#FF6B6B",
-  disabled: "#D9D0C3",
+  ink: "#17171C",
+  muted: "#6C6E7A",
+  /** Dividers and inactive tracks. */
+  faint: "#E4E5EA",
+  /** The buzzer red — the one accent color. */
+  primary: "#E3202E",
+  primaryPressed: "#B8141F",
+  /** Pale accent for "this needs your attention" cards. */
+  accentSoft: "#FDECEC",
+  success: "#13A05A",
+  successSoft: "#E3F6EC",
+  danger: "#E3202E",
+  disabled: "#D7D8DE",
 };
 
+/** A team color plus the text color that reads on it. */
+export type TeamColor = { bg: string; ink: string; name: string };
+
 /** Team colors, indexed by Team.color from the server (MAX_TEAMS = 8). */
-export const teamColors = [
-  "#FF5C8A",
-  "#4DA8FF",
-  "#FFC84A",
-  "#34D1A0",
-  "#A98BFF",
-  "#FF8A4C",
-  "#2EC4D6",
-  "#B5D33D",
+export const teamPalette: TeamColor[] = [
+  { name: "Blau", bg: "#2F6BFF", ink: "#FFFFFF" },
+  { name: "Gelb", bg: "#FFC928", ink: "#2A2100" },
+  { name: "Türkis", bg: "#14B8A6", ink: "#04312C" },
+  { name: "Violett", bg: "#7C4DFF", ink: "#FFFFFF" },
+  { name: "Grün", bg: "#2DB563", ink: "#062B15" },
+  { name: "Himmel", bg: "#5CC8FF", ink: "#06293D" },
+  { name: "Limette", bg: "#B6DE45", ink: "#1E2A00" },
+  { name: "Nacht", bg: "#1F2B5C", ink: "#FFFFFF" },
 ];
 
+export const teamColors = teamPalette.map((t) => t.bg);
+
 export function teamColor(index: number): string {
-  return teamColors[index % teamColors.length];
+  return teamPalette[index % teamPalette.length].bg;
+}
+
+export function teamInk(index: number): string {
+  return teamPalette[index % teamPalette.length].ink;
+}
+
+/** Text color on a team background, slightly faded (secondary text). */
+export function teamInkMuted(index: number): string {
+  return teamInk(index) + "B3";
 }
 
 /**
@@ -40,9 +66,9 @@ export function teamColor(index: number): string {
  */
 export function answerColor(fraction: number): string {
   const f = Math.min(1, Math.max(0, fraction));
-  const green: Rgb = [52, 209, 160];
-  const yellow: Rgb = [255, 200, 74];
-  const red: Rgb = [255, 107, 107];
+  const green: Rgb = [19, 160, 90];
+  const yellow: Rgb = [245, 176, 0];
+  const red: Rgb = [227, 32, 46];
   return f > 0.5 ? mix(yellow, green, (f - 0.5) * 2) : mix(red, yellow, f * 2);
 }
 
@@ -60,6 +86,7 @@ export const fonts = {
   bold: "Fredoka_700Bold",
 };
 
-export const radius = { sm: 10, md: 16, lg: 24, pill: 999 };
-export const border = { width: 2.5, edge: 6 }; // edge = the chunky bottom "3D" border
+export const radius = { sm: 10, md: 14, lg: 22, pill: 999 };
+/** Outlines are gone; kept as hairlines so older styles stay valid. */
+export const border = { width: 0, edge: 0 };
 export const space = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 };

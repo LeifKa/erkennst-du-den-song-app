@@ -66,7 +66,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
   if (!music.clientId) {
     return (
       <Screen>
-        <Card color={colors.yellow}>
+        <Card color={colors.accentSoft}>
           <Heading>Spotify einrichten</Heading>
           <Body>
             Für Spotify brauchst du eine eigene, kostenlose Client-ID aus dem Spotify-Developer-Dashboard. Trag
@@ -98,7 +98,7 @@ export function MusicSourceScreen({ navigation }: ScreenProps<"MusicSource">) {
 
   return (
     <Screen>
-      <Card color={music.queued || music.source ? colors.mint + "40" : colors.card}>
+      <Card color={music.queued || music.source ? colors.successSoft : colors.surface}>
         <Body>
           {music.queued ? `Als Nächstes: ${music.queued.title} — ${music.queued.artist}\n` : ""}
           {music.source ? `🎲 Zufalls-Pool: ${music.source.label} (${music.remaining} Songs übrig)` : "Noch kein Zufalls-Pool gewählt."}
@@ -210,28 +210,22 @@ const styles = StyleSheet.create({
   small: { fontSize: 13 },
   presets: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   preset: {
-    backgroundColor: colors.card,
-    borderWidth: border.width,
-    borderBottomWidth: 5,
-    borderColor: colors.ink,
+    backgroundColor: colors.surface,
     borderRadius: radius.pill,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  presetPressed: { borderBottomWidth: border.width, marginTop: 5 - border.width },
+  presetPressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
   presetText: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
   playlist: {
     flexDirection: "row",
     alignItems: "center",
     gap: space.md,
-    backgroundColor: colors.card,
-    borderWidth: border.width,
-    borderBottomWidth: 5,
-    borderColor: colors.ink,
+    backgroundColor: colors.surface,
     borderRadius: radius.md,
     padding: 10,
   },
-  thumb: { width: 52, height: 52, borderRadius: radius.sm, borderWidth: 2, borderColor: colors.ink },
+  thumb: { width: 52, height: 52, borderRadius: radius.sm },
   thumbEmpty: { backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
   thumbNote: { fontSize: 24, color: colors.card },
   playlistName: { fontFamily: fonts.bold, fontSize: 17, color: colors.ink },

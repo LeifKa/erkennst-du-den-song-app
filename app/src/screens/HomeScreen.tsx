@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { Buzzer } from "../Buzzer";
 import { PopIn } from "../effects";
+import { buzzHaptic, playSfx } from "../sound";
 import { useGameConnection } from "../GameConnection";
 import type { ScreenProps } from "../navigation";
 import { colors, fonts } from "../theme";
@@ -27,10 +29,9 @@ export function HomeScreen({ navigation }: ScreenProps<"Home">) {
     <Screen
       footer={
         <>
-          <Button title="Spiel hosten" icon="🎤" size="lg" onPress={onHost} busy={busy} />
+          <Button title="Spiel hosten" size="lg" onPress={onHost} busy={busy} />
           <Button
             title="Mitspielen"
-            icon="🙋"
             size="lg"
             variant="secondary"
             onPress={() => navigation.navigate("Join")}
@@ -44,9 +45,8 @@ export function HomeScreen({ navigation }: ScreenProps<"Home">) {
     >
       <View style={styles.hero}>
         <PopIn>
-          <View style={styles.logo}>
-            <Text style={styles.logoNote}>♫</Text>
-          </View>
+          {/* The real buzzer, already pressable: a little taste of the game. */}
+          <Buzzer look="ready" size={170} onBuzz={() => { buzzHaptic(); playSfx("buzz"); }} />
         </PopIn>
         <Text style={styles.title}>Erkennst du{"\n"}den Song?</Text>
         <Body muted style={styles.center}>
@@ -54,7 +54,7 @@ export function HomeScreen({ navigation }: ScreenProps<"Home">) {
         </Body>
       </View>
       {closedReason && (
-        <Card color={colors.yellow}>
+        <Card color={colors.accentSoft}>
           <Body>{closedReason}</Body>
         </Card>
       )}
@@ -64,20 +64,7 @@ export function HomeScreen({ navigation }: ScreenProps<"Home">) {
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: "center", gap: 14, marginTop: 36 },
-  logo: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: colors.primary,
-    borderWidth: 4,
-    borderBottomWidth: 10,
-    borderColor: colors.ink,
-    alignItems: "center",
-    justifyContent: "center",
-    transform: [{ rotate: "-8deg" }],
-  },
-  logoNote: { fontSize: 60, color: colors.card, marginTop: -4 },
+  hero: { alignItems: "center", gap: 14, marginTop: 28 },
   title: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 44, color: colors.ink, textAlign: "center" },
   center: { textAlign: "center", paddingHorizontal: 12 },
   links: { flexDirection: "row", justifyContent: "space-around" },

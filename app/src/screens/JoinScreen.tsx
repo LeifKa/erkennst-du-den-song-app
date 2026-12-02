@@ -4,6 +4,7 @@ import { findLobby, useLobbyBrowser, type FoundLobby } from "../discovery";
 import { useGameConnection } from "../GameConnection";
 import type { JoinTarget } from "../links";
 import type { ScreenProps } from "../navigation";
+import { chooseJoinRoute } from "../net/joinRoute";
 import { loadName, loadServerAddress, saveName, saveServerAddress } from "../storage";
 import { randomTeamName } from "../teamNames";
 import { border, colors, fonts, radius, space } from "../theme";
@@ -31,14 +32,17 @@ export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
   /** The code we are currently looking for in the network. */
   const [searching, setSearching] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { lobbies, available } = useLobbyBrowser(true);
+  const { lobbies, available, error: searchError } = useLobbyBrowser(true);
+  const searchErrorRef = useRef(searchError); // read when the search times out
+  searchErrorRef.current = searchError;
   const target = route.params?.target;
   const autoJoined = useRef<JoinTarget | null>(null);
   const needsAddress = !available || showAddress;
 
   useEffect(() => {
     loadName().then(setName);
-    loadServerAddress().then(setAddress);
+    // Only where the address is the way in; otherwise an old one could be used by mistake.
+    if (!available) loadServerAddress().then((saved) => setAddress((a) => a || saved));
   }, []);
 
   // Coming from a QR code / link: join right away if we know the team name.
@@ -69,7 +73,11 @@ export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
       setSearching(null);
       setBusy(false);
       setShowAddress(true);
-      setError(`Lobby ${searching} nicht gefunden. Seid ihr im selben WLAN wie der Host? Sonst gebt unten seine Adresse ein.`);
+      const detail = searchErrorRef.current ? ` (${searchErrorRef.current})` : "";
+      setError(
+        `Die automatische Suche hat Lobby ${searching} nicht gefunden${detail}. Manche WLANs blockieren sie: ` +
+          "Scannt den QR-Code oder gebt oben die Adresse ein, die beim Host unter dem QR-Code steht.",
+      );
     }, SEARCH_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [searching]);
@@ -102,21 +110,25 @@ export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
   function onJoinWithCode() {
     if (!checkName(name)) return;
     setError(null);
-    if (needsAddress && address.trim()) {
-      saveServerAddress(address.trim());
-      doJoin(address.trim(), code);
-      return;
-    }
-    if (!available) {
-      setError("Ohne automatische Suche braucht ihr zusätzlich die Adresse des Hosts (steht unter seinem QR-Code).");
-      return;
-    }
-    // Already found? Then no need to wait for the scan.
-    const hit = findLobby(lobbies, code);
-    if (hit) doJoin(`${hit.host}:${hit.port}`, hit.code);
-    else {
-      setBusy(true);
-      setSearching(code);
+    const typedAddress = needsAddress ? address.trim() : "";
+    const route = chooseJoinRoute({
+      code,
+      typedAddress,
+      target: target ?? null,
+      found: findLobby(lobbies, code),
+      canSearch: available,
+    });
+    switch (route.kind) {
+      case "address":
+        if (typedAddress) saveServerAddress(typedAddress);
+        doJoin(route.address, code);
+        return;
+      case "needs-address":
+        setError("Ohne automatische Suche braucht ihr zusätzlich die Adresse des Hosts (steht unter seinem QR-Code).");
+        return;
+      case "search":
+        setBusy(true);
+        setSearching(code);
     }
   }
 
@@ -124,7 +136,7 @@ export function JoinScreen({ navigation, route }: ScreenProps<"Join">) {
 
   return (
     <Screen>
-      <Card color={colors.yellow + "55"}>
+      <Card color={colors.accentSoft}>
         <Label>Euer Teamname</Label>
         <Row>
           <Input
@@ -240,36 +252,28 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: radius.md,
-    borderWidth: border.width,
-    borderBottomWidth: border.edge,
-    borderColor: colors.ink,
-    backgroundColor: colors.card,
+    backgroundColor: colors.surface,
     alignItems: "center",
     justifyContent: "center",
   },
-  dicePressed: { borderBottomWidth: border.width, marginTop: border.edge - border.width },
+  dicePressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
   diceText: { fontSize: 26 },
   lobby: {
     flexDirection: "row",
     alignItems: "center",
     gap: space.md,
-    backgroundColor: colors.card,
-    borderWidth: border.width,
-    borderBottomWidth: border.edge,
-    borderColor: colors.ink,
+    backgroundColor: colors.surface,
     borderRadius: radius.md,
     padding: space.md,
   },
-  lobbyPressed: { borderBottomWidth: border.width, marginTop: border.edge - border.width },
+  lobbyPressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
   lobbyCode: {
     fontFamily: fonts.bold,
     fontSize: 22,
     letterSpacing: 3,
     color: colors.ink,
-    backgroundColor: colors.yellow,
+    backgroundColor: colors.accentSoft,
     borderRadius: radius.sm,
-    borderWidth: 2,
-    borderColor: colors.ink,
     paddingHorizontal: 8,
     paddingVertical: 2,
     overflow: "hidden",

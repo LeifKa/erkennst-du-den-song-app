@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Linking, StyleSheet, Text } from "react-native";
+import { runningVersion, updateNow } from "../appVersion";
 import { useMusic } from "../host/Music";
 import { canDiscover, canHostOnDevice, isExpoGo } from "../native";
 import { spotifyRedirectUri } from "../spotify/auth";
@@ -21,6 +22,8 @@ export function SettingsScreen() {
   const [address, setAddress] = useState("");
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
 
   useEffect(() => {
     loadName().then(setName);
@@ -35,6 +38,18 @@ export function SettingsScreen() {
     await music.refresh();
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
+  }
+
+  async function onUpdate() {
+    setUpdating(true);
+    setUpdateMessage(null);
+    try {
+      setUpdateMessage(await updateNow());
+    } catch (e) {
+      setUpdateMessage(`Update fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setUpdating(false);
+    }
   }
 
   async function onSpotify() {
@@ -70,7 +85,7 @@ export function SettingsScreen() {
         <ErrorText>{error}</ErrorText>
       </Card>
 
-      <Card color={colors.faint}>
+      <Card color={colors.surface}>
         <Body muted style={styles.small}>
           Optional, eigene Spotify-App: Auf{" "}
           <Text style={styles.link} onPress={() => Linking.openURL("https://developer.spotify.com/dashboard")}>
@@ -92,7 +107,7 @@ export function SettingsScreen() {
       </Card>
 
       <Heading>Netzwerk</Heading>
-      <Card color={colors.faint}>
+      <Card color={colors.surface}>
         <Body>
           Hosten auf diesem Handy: {canHostOnDevice ? "✓ verfügbar" : "✗ nicht verfügbar"}
           {"\n"}Lobby-Suche (mDNS): {canDiscover ? "✓ verfügbar" : "✗ nicht verfügbar"}
@@ -115,6 +130,15 @@ export function SettingsScreen() {
         <Body muted style={styles.small}>
           Wird zum Hosten genutzt, wenn das Handy selbst keinen Server starten kann (PC: „npm run dev“).
         </Body>
+      </Card>
+
+      <Heading>App-Version</Heading>
+      <Card color={colors.surface}>
+        <Text selectable style={styles.mono}>
+          {runningVersion()}
+        </Text>
+        <Button title="Nach Update suchen" size="sm" variant="secondary" busy={updating} onPress={onUpdate} />
+        {updateMessage && <Body muted>{updateMessage}</Body>}
       </Card>
     </Screen>
   );

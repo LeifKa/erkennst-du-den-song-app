@@ -1,7 +1,7 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Alert, BackHandler, StyleSheet, Text, View } from "react-native";
-import { Confetti, JudgmentFlash, PopIn, type FlashKind } from "../effects";
+import { BuzzReveal, Confetti, JudgmentFlash, PopIn, type FlashKind } from "../effects";
 import type { RoundPhase } from "../engine/protocol";
 import { useGameConnection, useGameEvents } from "../GameConnection";
 import { useMusic } from "../host/Music";
@@ -12,7 +12,7 @@ import { NoDeviceError } from "../spotify/api";
 import { answerColor, colors, fonts, space } from "../theme";
 import { useAnswerTimer } from "../useCountdown";
 import { Body, Button, Card, ErrorText, Row, Screen, TeamDot } from "../ui";
-import { ConnectionBanner, RoundCounter, Scoreboard, SongCard } from "./parts";
+import { ConnectionBanner, RoundCounter, Scoreboard, SongCard, useBuzzReveal } from "./parts";
 
 /** After "wrong" the stamp animation runs first, then the music goes on. */
 const RESUME_DELAY_MS = 1300;
@@ -34,6 +34,7 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
   const [needsSpotifyApp, setNeedsSpotifyApp] = useState(false);
   const [confetti, setConfetti] = useState(0);
   const [flash, setFlash] = useState<{ kind: FlashKind; id: number } | null>(null);
+  const buzz = useBuzzReveal();
   const timer = useAnswerTimer(lobby?.round.answerRemainingMs ?? null, (lobby?.settings.answerTimeSec ?? 0) * 1000);
   const phase = lobby?.round.phase;
   const prevPhase = useRef<RoundPhase | undefined>(phase);
@@ -233,13 +234,18 @@ export function HostGameScreen({ navigation }: ScreenProps<"HostGame">) {
           <Body muted>Ohne Spotify: Spiel den Song selbst ab und öffne dann die Buzzer.</Body>
         )}
 
-        <Scoreboard lobby={lobby} highlightTeamId={round.phase === "answering" ? round.buzzer?.teamId : null} />
+        {lobby.teams.length === 0 ? (
+          <Body muted>Testspiel ohne Teams. Mit Code {lobby.code} kann jederzeit ein Team dazukommen.</Body>
+        ) : (
+          <Scoreboard lobby={lobby} highlightTeamId={round.phase === "answering" ? round.buzzer?.teamId : null} />
+        )}
 
         <ErrorText>{error ?? music.error}</ErrorText>
         {needsSpotifyApp && <Button title="Spotify öffnen" size="sm" variant="secondary" onPress={music.openSpotifyApp} />}
         {!running && <Button title="Musik ändern" variant="ghost" onPress={() => navigation.navigate("MusicSource")} />}
       </Screen>
       <Confetti trigger={confetti} />
+      <BuzzReveal buzz={buzz} />
       <JudgmentFlash flash={flash} />
     </>
   );
@@ -264,7 +270,7 @@ function PhaseCard({
 }) {
   if (decided && phase !== "open" && phase !== "answering") {
     return (
-      <Card color={colors.yellow}>
+      <Card color={colors.accentSoft}>
         <Text style={styles.big}>Entschieden! 🏆</Text>
         <Body>Ein Team hat das Ziel erreicht. Ab zur Siegerehrung — oder nimm die letzte Bewertung zurück.</Body>
       </Card>
@@ -273,14 +279,14 @@ function PhaseCard({
   switch (phase) {
     case "idle":
       return (
-        <Card color={colors.yellow}>
+        <Card color={colors.accentSoft}>
           <Text style={styles.big}>Bereit? 🎶</Text>
           <Body>Lose einen Song aus. Die Buzzer gehen auf, sobald du ihn abspielst.</Body>
         </Card>
       );
     case "open":
       return (
-        <Card color={colors.sky + "55"}>
+        <Card color={colors.surface}>
           <Text style={styles.big}>Buzzer offen!</Text>
           <Body>Der Song läuft — wer drückt zuerst?</Body>
         </Card>
@@ -300,7 +306,7 @@ function PhaseCard({
       );
     case "resolved":
       return (
-        <Card color={colors.mint + "55"}>
+        <Card color={colors.successSoft}>
           <Text style={styles.big}>{winner ? `Punkt für ${winner}! 🎉` : "Keiner hat's erkannt"}</Text>
         </Card>
       );

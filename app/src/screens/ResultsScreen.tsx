@@ -148,10 +148,14 @@ export function ResultsScreen() {
             </View>
           ))}
         </Card>
-        <Body muted style={styles.small}>Dieses Spiel ist unter „Vergangene Spiele“ gespeichert.</Body>
+        <Body muted style={styles.small}>
+          {lobby.teams.length === 0
+            ? "Testspiel ohne Teams — wird nicht gespeichert."
+            : "Dieses Spiel ist unter „Vergangene Spiele“ gespeichert."}
+        </Body>
       </Screen>
       <Confetti trigger={confetti} />
-      {iWon && myTeam && <WinnerCelebration color={teamColor(myTeam.color)} teamName={myTeam.name} />}
+      {iWon && myTeam && <WinnerCelebration color={myTeam.color} teamName={myTeam.name} />}
     </>
   );
 }
@@ -167,9 +171,6 @@ const styles = StyleSheet.create({
   placeName: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink, textAlign: "center" },
   block: {
     width: "100%",
-    borderWidth: border.width,
-    borderBottomWidth: border.edge,
-    borderColor: colors.ink,
     borderTopLeftRadius: radius.md,
     borderTopRightRadius: radius.md,
     alignItems: "center",

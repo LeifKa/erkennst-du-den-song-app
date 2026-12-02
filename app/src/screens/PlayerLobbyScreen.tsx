@@ -1,15 +1,17 @@
+import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { PopIn } from "../effects";
 import { useGameConnection } from "../GameConnection";
 import { playSfx } from "../sound";
-import { border, colors, fonts, radius, space, teamColor } from "../theme";
-import { Body, Button, ErrorText, Heading, Screen } from "../ui";
+import { fonts, space, teamColor, teamInk } from "../theme";
+import { Button, ErrorText, Screen } from "../ui";
 import { ConnectionBanner, SettingsOverview, TeamCard } from "./parts";
 
-// Waiting lobby of a team (= this device). The settings are shown, not
-// edited — only the host changes them. The game starts once every team is
-// ready and the host presses start.
+// Waiting lobby of a team (= this device). From here on the whole phone is
+// the team color. The settings are shown, not edited — only the host
+// changes them. The game starts once every team is ready and the host
+// presses start.
 
 export function PlayerLobbyScreen() {
   const { lobby, myId, request, leave } = useGameConnection();
@@ -27,6 +29,8 @@ export function PlayerLobbyScreen() {
 
   if (!lobby) return null;
   const me = lobby.teams.find((t) => t.id === myId);
+  const color = me?.color ?? 0;
+  const ink = teamInk(color);
   const ready = !!me?.ready;
   const others = lobby.teams.filter((t) => t.id !== myId);
   const active = lobby.teams.filter((t) => t.connected);
@@ -47,52 +51,58 @@ export function PlayerLobbyScreen() {
 
   return (
     <>
+      <StatusBar style={ink === "#FFFFFF" ? "light" : "dark"} />
       <ConnectionBanner />
       <Screen
+        background={teamColor(color)}
         footer={
           <>
             <Button
-              title={ready ? "Bereit ✓  (nochmal tippen = doch nicht)" : "Wir sind bereit!"}
-              icon={ready ? undefined : "🙌"}
+              title={ready ? "Bereit. Doch noch nicht?" : "Wir sind bereit"}
               size="lg"
-              variant={ready ? "success" : "primary"}
+              variant={ready ? "secondary" : "primary"}
               onPress={toggleReady}
               busy={busy}
+              style={ready ? styles.readyButton : undefined}
             />
-            <Button title="Lobby verlassen" variant="ghost" onPress={leave} />
+            <Button title="Lobby verlassen" variant="ghost" tint={ink} onPress={leave} />
           </>
         }
       >
         {me && (
           <PopIn>
-            <View style={[styles.hero, { backgroundColor: teamColor(me.color) }]}>
-              <Text style={styles.heroLabel}>Ihr seid</Text>
-              <Text style={styles.heroName} numberOfLines={2}>
+            <View style={styles.hero}>
+              <Text style={[styles.heroLabel, { color: ink }]}>Ihr spielt als</Text>
+              <Text style={[styles.heroName, { color: ink }]} numberOfLines={2}>
                 {me.name}
               </Text>
-              <Text style={styles.heroCode}>Lobby {lobby.code}</Text>
+              <Text style={[styles.heroCode, { color: ink }]}>Lobby {lobby.code}</Text>
             </View>
           </PopIn>
         )}
 
         <View style={styles.status}>
-          <Text style={styles.statusCount}>
-            {readyCount} / {active.length}
+          <Text style={[styles.statusCount, { color: ink }]}>
+            {readyCount}/{active.length}
           </Text>
-          <Body muted style={styles.statusText}>
+          <Text style={[styles.statusText, { color: ink }]}>
             {ready
               ? readyCount === active.length
-                ? "Alle bereit — gleich startet der Host!"
-                : "Teams bereit. Wartet auf die anderen …"
-              : "Teams bereit. Tippt unten, wenn ihr loslegen wollt!"}
-          </Body>
+                ? "Alle bereit. Gleich startet der Host."
+                : "Teams bereit. Wartet auf die anderen."
+              : "Teams bereit. Tippt unten, wenn ihr loslegen wollt."}
+          </Text>
         </View>
 
-        <Heading>So wird gespielt</Heading>
+        <Text style={[styles.heading, { color: ink }]}>So wird gespielt</Text>
         <SettingsOverview settings={lobby.settings} />
 
-        <Heading>Andere Teams</Heading>
-        {others.length === 0 && <Body muted>Noch keine anderen Teams da — sagt ihnen den Code {lobby.code}!</Body>}
+        <Text style={[styles.heading, { color: ink }]}>Andere Teams</Text>
+        {others.length === 0 && (
+          <Text style={[styles.statusText, { color: ink }]}>
+            Noch keine anderen Teams da. Sagt ihnen den Code {lobby.code}.
+          </Text>
+        )}
         {others.map((team) => (
           <TeamCard key={team.id} team={team} />
         ))}
@@ -103,22 +113,13 @@ export function PlayerLobbyScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: {
-    alignItems: "center",
-    gap: 2,
-    paddingVertical: space.lg,
-    paddingHorizontal: space.md,
-    borderRadius: radius.lg,
-    borderWidth: border.width,
-    borderBottomWidth: border.edge,
-    borderColor: colors.ink,
-    transform: [{ rotate: "-1.5deg" }],
-    marginTop: space.sm,
-  },
-  heroLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.ink, textTransform: "uppercase", letterSpacing: 2 },
-  heroName: { fontFamily: fonts.bold, fontSize: 34, lineHeight: 40, color: colors.ink, textAlign: "center" },
-  heroCode: { fontFamily: fonts.medium, fontSize: 14, color: colors.ink, opacity: 0.7, letterSpacing: 1 },
+  hero: { alignItems: "center", gap: 2, paddingTop: space.xl, paddingBottom: space.md },
+  heroLabel: { fontFamily: fonts.medium, fontSize: 16, opacity: 0.8 },
+  heroName: { fontFamily: fonts.bold, fontSize: 44, lineHeight: 50, textAlign: "center" },
+  heroCode: { fontFamily: fonts.medium, fontSize: 15, opacity: 0.7, letterSpacing: 1 },
   status: { flexDirection: "row", alignItems: "center", gap: space.md },
-  statusCount: { fontFamily: fonts.bold, fontSize: 30, color: colors.ink },
-  statusText: { flex: 1 },
+  statusCount: { fontFamily: fonts.bold, fontSize: 30 },
+  statusText: { flex: 1, fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, opacity: 0.85 },
+  heading: { fontFamily: fonts.bold, fontSize: 19, marginTop: space.xs },
+  readyButton: { backgroundColor: "#FFFFFF" },
 });

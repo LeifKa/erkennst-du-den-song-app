@@ -38,7 +38,7 @@ export function HistoryScreen({ navigation }: ScreenProps<"History">) {
   return (
     <Screen>
       {sessions.length === 0 ? (
-        <Card color={colors.faint}>
+        <Card color={colors.surface}>
           <Body muted>
             Noch keine Spiele. Sobald ein Spiel mit mindestens einer Runde endet, landet es hier — nur auf diesem
             Handy, ganz ohne Account.
@@ -55,7 +55,7 @@ export function HistoryScreen({ navigation }: ScreenProps<"History">) {
             >
               <Row style={styles.between}>
                 <Text style={styles.date}>{formatDate(s.date)}</Text>
-                <Chip label={s.role === "host" ? "Host" : (s.myTeam ?? "Spieler")} color={s.role === "host" ? colors.yellow : colors.faint} />
+                <Chip label={s.role === "host" ? "Host" : (s.myTeam ?? "Spieler")} color={s.role === "host" ? colors.accentSoft : colors.faint} />
               </Row>
               {winner && (
                 <Row>
@@ -142,25 +142,19 @@ const styles = StyleSheet.create({
   between: { justifyContent: "space-between" },
   small: { fontSize: 13 },
   item: {
-    backgroundColor: colors.card,
-    borderWidth: border.width,
-    borderBottomWidth: border.edge,
-    borderColor: colors.ink,
+    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: space.md,
     gap: 6,
   },
-  pressed: { borderBottomWidth: border.width, marginTop: border.edge - border.width },
+  pressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
   date: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
   trophy: { fontSize: 18 },
   winner: { fontFamily: fonts.medium, fontSize: 17, color: colors.ink, flex: 1 },
   board: {
-    borderWidth: border.width,
-    borderBottomWidth: border.edge,
-    borderColor: colors.ink,
     borderRadius: radius.md,
     overflow: "hidden",
-    backgroundColor: colors.card,
+    backgroundColor: colors.surface,
   },
   boardRow: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md },
   rank: { fontFamily: fonts.bold, fontSize: 16, color: colors.muted, width: 26 },

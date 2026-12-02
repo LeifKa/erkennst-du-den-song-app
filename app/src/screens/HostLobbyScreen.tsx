@@ -31,7 +31,8 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
   const link = hostInfo?.ip ? buildJoinLink({ host: hostInfo.ip, port: hostInfo.port, code: lobby.code }) : null;
   const activeTeams = lobby.teams.filter((t) => t.connected);
   const readyTeams = activeTeams.filter((t) => t.ready).length;
-  const canStart = activeTeams.length > 0 && readyTeams === activeTeams.length;
+  const solo = lobby.teams.length === 0; // the host tries the app alone
+  const canStart = solo || (activeTeams.length > 0 && readyTeams === activeTeams.length);
 
   function confirmClose() {
     Alert.alert("Lobby schließen?", "Alle Spieler fliegen raus.", [
@@ -75,11 +76,13 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
           <>
             <Button
               title={
-                activeTeams.length === 0
-                  ? "Warte auf Teams …"
-                  : canStart
-                    ? "Spiel starten"
-                    : `Warte auf Teams (${readyTeams}/${activeTeams.length} bereit)`
+                solo
+                  ? "Ohne Teams starten (Test)"
+                  : activeTeams.length === 0
+                    ? "Warte auf Teams …"
+                    : canStart
+                      ? "Spiel starten"
+                      : `Warte auf Teams (${readyTeams}/${activeTeams.length} bereit)`
               }
               icon="🚀"
               size="lg"
@@ -121,7 +124,7 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
         {lobby.teams.length > 0 && <Body muted style={styles.hint}>Lange auf ein Team drücken, um es zu entfernen.</Body>}
 
         <Heading>Musik</Heading>
-        <Card color={music.source || music.queued ? colors.mint + "40" : colors.card}>
+        <Card color={music.source || music.queued ? colors.successSoft : colors.surface}>
           <Body>
             {music.source
               ? `🎲 Zufalls-Pool: ${music.source.label} · ${music.source.tracks.length} Songs`
@@ -190,9 +193,9 @@ export function HostLobbyScreen({ navigation }: ScreenProps<"HostLobby">) {
 }
 
 const styles = StyleSheet.create({
-  joinCard: { alignItems: "center", backgroundColor: colors.card },
+  joinCard: { alignItems: "center", backgroundColor: colors.surface },
   code: { fontFamily: fonts.bold, fontSize: 56, letterSpacing: 12, color: colors.ink },
-  qr: { padding: space.sm, backgroundColor: colors.card, borderRadius: radius.md },
+  qr: { padding: space.sm, backgroundColor: colors.surface, borderRadius: radius.md },
   center: { textAlign: "center" },
   count: { fontFamily: fonts.regular, fontSize: 16, color: colors.muted },
   hint: { fontSize: 13 },

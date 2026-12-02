@@ -70,7 +70,7 @@ export function MusicTracksScreen({ navigation, route }: ScreenProps<"MusicTrack
           {tracks && tracks.length === 0 && <Body muted>Keine abspielbaren Songs gefunden.</Body>}
           {tracks && tracks.length > 0 && (
             <>
-              <Card color={colors.yellow + "55"}>
+              <Card color={colors.accentSoft}>
                 <Body>
                   <Text style={styles.bold}>Song antippen</Text> = er kommt als Nächstes dran (nur du siehst ihn).
                 </Body>
@@ -157,18 +157,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: space.md,
-    backgroundColor: colors.card,
-    borderWidth: 2,
-    borderBottomWidth: 4,
-    borderColor: colors.ink,
+    backgroundColor: colors.surface,
     borderRadius: radius.md,
     padding: 8,
   },
   rowPlayed: { opacity: 0.5 },
-  rowQueued: { backgroundColor: colors.yellow + "88" },
-  rowPressed: { borderBottomWidth: 2, marginTop: 2 },
-  cover: { width: 48, height: 48, borderRadius: radius.sm, borderWidth: 2, borderColor: colors.ink },
-  coverEmpty: { backgroundColor: colors.lilac, alignItems: "center", justifyContent: "center" },
+  rowQueued: { backgroundColor: colors.accentSoft },
+  rowPressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
+  cover: { width: 48, height: 48, borderRadius: radius.sm },
+  coverEmpty: { backgroundColor: colors.faint, alignItems: "center", justifyContent: "center" },
   coverNote: { fontSize: 22, color: colors.card },
   title: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
   artist: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted },
@@ -178,11 +175,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.ink,
     borderWidth: border.width - 0.5,
-    borderColor: colors.ink,
     borderRadius: radius.pill,
     paddingHorizontal: 8,
     paddingVertical: 2,
     overflow: "hidden",
-    backgroundColor: colors.card,
+    backgroundColor: colors.surface,
   },
 });

@@ -13,10 +13,13 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { border, colors, fonts, radius, space, teamColor } from "./theme";
+import { colors, fonts, radius, space, teamColor } from "./theme";
 
 // Small set of building blocks every screen is made of. Keeping the look in
 // here means screens only describe *what* they show.
+//
+// Look: flat and light. Grouping comes from soft grey surfaces, not from
+// outlines; the buzzer red is the only strong color (main button, links).
 
 // ---------- layout ----------
 
@@ -35,7 +38,6 @@ export function Screen({
 }) {
   return (
     <SafeAreaView style={[styles.screen, background ? { backgroundColor: background } : null]} edges={["top", "bottom"]}>
-      <Notes />
       {scroll ? (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {children}
@@ -48,17 +50,6 @@ export function Screen({
   );
 }
 
-/** Faint music notes in the background — the "verspielt" part, kept quiet. */
-function Notes() {
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Text style={[styles.note, { top: 70, right: 24, transform: [{ rotate: "14deg" }] }]}>♪</Text>
-      <Text style={[styles.note, { top: 260, left: 14, fontSize: 40, transform: [{ rotate: "-12deg" }] }]}>♫</Text>
-      <Text style={[styles.note, { bottom: 120, right: 40, fontSize: 34 }]}>♩</Text>
-    </View>
-  );
-}
-
 export function Row({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.row, style]}>{children}</View>;
 }
@@ -66,7 +57,7 @@ export function Row({ children, style }: { children: ReactNode; style?: StylePro
 export function Card({
   children,
   style,
-  color = colors.card,
+  color = colors.surface,
 }: {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -111,8 +102,8 @@ type ButtonVariant = "primary" | "secondary" | "success" | "danger" | "ghost";
 
 const BUTTON_COLORS: Record<ButtonVariant, string> = {
   primary: colors.primary,
-  secondary: colors.card,
-  success: colors.mint,
+  secondary: colors.surface,
+  success: colors.success,
   danger: colors.danger,
   ghost: "transparent",
 };
@@ -125,6 +116,7 @@ export function Button({
   busy,
   icon,
   size = "md",
+  tint,
   style,
 }: {
   title: string;
@@ -134,13 +126,15 @@ export function Button({
   busy?: boolean;
   icon?: string;
   size?: "sm" | "md" | "lg";
+  /** Text color of a ghost button (e.g. on a team-colored screen). */
+  tint?: string;
   style?: StyleProp<ViewStyle>;
 }) {
   const inactive = disabled || busy;
   if (variant === "ghost") {
     return (
       <Pressable onPress={onPress} disabled={inactive} style={[styles.ghost, style]} hitSlop={8}>
-        <Text style={[styles.ghostText, inactive && styles.muted]}>{title}</Text>
+        <Text style={[styles.ghostText, tint ? { color: tint } : null, inactive && styles.muted]}>{title}</Text>
       </Pressable>
     );
   }
@@ -155,11 +149,12 @@ export function Button({
         size === "lg" && styles.buttonLg,
         { backgroundColor: inactive ? colors.disabled : BUTTON_COLORS[variant] },
         pressed && styles.pressed,
+        pressed && variant === "primary" && { backgroundColor: colors.primaryPressed },
         style,
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={colors.ink} />
+        <ActivityIndicator color={light ? colors.ink : colors.card} />
       ) : (
         <Text
           style={[
@@ -266,7 +261,7 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Chip({ label, color = colors.faint }: { label: string; color?: string }) {
+export function Chip({ label, color = colors.surface }: { label: string; color?: string }) {
   return (
     <View style={[styles.chip, { backgroundColor: color }]}>
       <Text style={styles.chipText}>{label}</Text>
@@ -282,8 +277,6 @@ export function TeamDot({ color, size = 14 }: { color: number; size?: number }) 
         height: size,
         borderRadius: size / 2,
         backgroundColor: teamColor(color),
-        borderWidth: 2,
-        borderColor: colors.ink,
       }}
     />
   );
@@ -299,56 +292,36 @@ export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.md + 4, gap: space.md, paddingBottom: space.xl },
   footer: { paddingHorizontal: space.md + 4, paddingBottom: space.md, paddingTop: space.sm, gap: space.sm },
-  note: { position: "absolute", fontSize: 48, color: colors.ink, opacity: 0.06 },
   row: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  card: {
-    borderRadius: radius.lg,
-    borderWidth: border.width,
-    borderBottomWidth: border.edge,
-    borderColor: colors.ink,
-    padding: space.md,
-    gap: space.sm,
-  },
-  title: { fontFamily: fonts.bold, fontSize: 34, color: colors.ink, lineHeight: 40 },
-  heading: { fontFamily: fonts.bold, fontSize: 20, color: colors.ink },
-  body: { fontFamily: fonts.regular, fontSize: 16, color: colors.ink },
+  card: { borderRadius: radius.lg, padding: space.md, gap: space.sm },
+  title: { fontFamily: fonts.bold, fontSize: 32, color: colors.ink, lineHeight: 38 },
+  heading: { fontFamily: fonts.bold, fontSize: 19, color: colors.ink, marginTop: space.xs },
+  body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.ink },
   muted: { color: colors.muted },
-  label: {
-    fontFamily: fonts.medium,
-    fontSize: 13,
-    color: colors.muted,
-    textTransform: "uppercase",
-    letterSpacing: 1,
-    marginBottom: -4,
-  },
+  label: { fontFamily: fonts.medium, fontSize: 14, color: colors.muted, marginBottom: -6 },
   button: {
     borderRadius: radius.md,
-    borderWidth: border.width,
-    borderBottomWidth: border.edge,
-    borderColor: colors.ink,
     paddingVertical: 13,
     paddingHorizontal: space.md,
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 56,
+    minHeight: 54,
   },
-  buttonSm: { paddingVertical: 6, minHeight: 40, borderBottomWidth: 4 },
-  buttonLg: { paddingVertical: 18, minHeight: 68 },
-  // Pressed: the thick bottom edge collapses and the button "sinks in".
-  pressed: { borderBottomWidth: border.width, marginTop: border.edge - border.width },
-  buttonText: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink },
+  buttonSm: { paddingVertical: 6, minHeight: 40, borderRadius: radius.sm },
+  buttonLg: { paddingVertical: 16, minHeight: 62, borderRadius: radius.lg - 4 },
+  // Pressed: the button gives way a little under the finger.
+  pressed: { transform: [{ scale: 0.97 }] },
+  buttonText: { fontFamily: fonts.medium, fontSize: 18, color: colors.ink },
   buttonTextSm: { fontSize: 15 },
-  buttonTextLg: { fontSize: 22 },
+  buttonTextLg: { fontSize: 20 },
   buttonTextOnColor: { color: colors.card },
   ghost: { alignItems: "center", paddingVertical: space.sm },
-  ghostText: { fontFamily: fonts.medium, fontSize: 16, color: colors.muted, textDecorationLine: "underline" },
+  ghostText: { fontFamily: fonts.medium, fontSize: 16, color: colors.muted },
   input: {
     backgroundColor: colors.card,
-    borderWidth: border.width,
-    borderColor: colors.ink,
     borderRadius: radius.md,
     paddingHorizontal: space.md,
-    paddingVertical: 12,
+    paddingVertical: 13,
     fontFamily: fonts.medium,
     fontSize: 17,
     color: colors.ink,
@@ -358,36 +331,25 @@ export const styles = StyleSheet.create({
   stepperValue: { fontFamily: fonts.bold, fontSize: 20, color: colors.ink, minWidth: 54, textAlign: "center" },
   stepperUnit: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted },
   round: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: border.width,
-    borderBottomWidth: 4,
-    borderColor: colors.ink,
-    backgroundColor: colors.yellow,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.card,
     alignItems: "center",
     justifyContent: "center",
   },
   roundText: { fontFamily: fonts.bold, fontSize: 20, color: colors.ink, lineHeight: 22 },
   segmented: {
     flexDirection: "row",
-    borderWidth: border.width,
-    borderColor: colors.ink,
     borderRadius: radius.md,
-    overflow: "hidden",
-    backgroundColor: colors.card,
+    padding: 3,
+    backgroundColor: colors.faint,
   },
-  segment: { flex: 1, paddingVertical: 10, paddingHorizontal: 4, alignItems: "center" },
-  segmentActive: { backgroundColor: colors.yellow },
+  segment: { flex: 1, paddingVertical: 9, paddingHorizontal: 4, alignItems: "center", borderRadius: radius.md - 3 },
+  segmentActive: { backgroundColor: colors.card },
   segmentText: { fontFamily: fonts.medium, fontSize: 14, color: colors.muted },
-  segmentTextActive: { color: colors.ink, fontFamily: fonts.bold },
-  chip: {
-    borderRadius: radius.pill,
-    borderWidth: 2,
-    borderColor: colors.ink,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
+  segmentTextActive: { color: colors.ink },
+  chip: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
   chipText: { fontFamily: fonts.medium, fontSize: 13, color: colors.ink },
   error: { fontFamily: fonts.medium, fontSize: 15, color: colors.danger, textAlign: "center" },
 });

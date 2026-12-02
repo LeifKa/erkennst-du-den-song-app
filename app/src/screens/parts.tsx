@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import type { LobbyState, Settings, SongInfo, Team } from "../engine/protocol";
-import { useGameConnection } from "../GameConnection";
+import type { BuzzInfo } from "../effects";
+import { useGameConnection, useGameEvents } from "../GameConnection";
 import { border, colors, fonts, radius, space, teamColor } from "../theme";
 import { Card, Chip, Row, TeamDot } from "../ui";
 
@@ -33,16 +34,16 @@ const SCORING_HINT: Record<Settings["scoring"], string> = {
 export function SettingsOverview({ settings }: { settings: Settings }) {
   const tiles = [
     settings.winMode === "points"
-      ? { icon: "🏁", value: `${settings.targetPoints}`, caption: "Punkte zum Sieg", color: colors.yellow }
-      : { icon: "🏁", value: `${settings.totalRounds}`, caption: "Runden", color: colors.yellow },
-    { icon: "⏱", value: `${settings.answerTimeSec} s`, caption: "zum Antworten", color: colors.sky },
-    { icon: "🎯", value: SCORING_SHORT[settings.scoring], caption: "zählt", color: colors.mint, small: true },
+      ? { icon: "🏁", value: `${settings.targetPoints}`, caption: "Punkte zum Sieg" }
+      : { icon: "🏁", value: `${settings.totalRounds}`, caption: "Runden" },
+    { icon: "⏱", value: `${settings.answerTimeSec} s`, caption: "zum Antworten" },
+    { icon: "🎯", value: SCORING_SHORT[settings.scoring], caption: "zählt", small: true },
   ];
   return (
     <Card style={styles.overview}>
       <View style={styles.tiles}>
         {tiles.map((tile) => (
-          <View key={tile.caption} style={[styles.tile, { backgroundColor: tile.color + "40" }]}>
+          <View key={tile.caption} style={styles.tile}>
             <Text style={styles.tileIcon}>{tile.icon}</Text>
             <View style={styles.tileValueBox}>
               <Text style={[styles.tileValue, tile.small && styles.tileValueSmall]} numberOfLines={2}>
@@ -102,14 +103,14 @@ export function Scoreboard({
 export function TeamCard({ team, mine, footer }: { team: Team; mine?: boolean; footer?: ReactNode }) {
   const status = !team.connected ? "offline" : team.ready ? "✓ bereit" : "wartet …";
   return (
-    <Card color={mine ? teamColor(team.color) + "40" : colors.card} style={styles.teamCard}>
+    <Card color={mine ? teamColor(team.color) + "40" : colors.surface} style={styles.teamCard}>
       <Row>
         <TeamDot color={team.color} size={18} />
         <Text style={styles.teamCardName} numberOfLines={1}>
           {team.name}
           {mine ? "  ⭐" : ""}
         </Text>
-        <Chip label={status} color={team.ready && team.connected ? colors.mint : undefined} />
+        <Chip label={status} color={team.ready && team.connected ? colors.successSoft : undefined} />
       </Row>
       {footer}
     </Card>
@@ -139,6 +140,23 @@ export function SongCard({ song, caption }: { song: SongInfo; caption?: string }
   );
 }
 
+/** Who just buzzed — feeds the BuzzReveal wave on every device. */
+export function useBuzzReveal(): BuzzInfo | null {
+  const { lobby, myId } = useGameConnection();
+  const [buzz, setBuzz] = useState<BuzzInfo | null>(null);
+  useGameEvents((msg) => {
+    if (msg.t !== "buzzed") return;
+    const team = lobby?.teams.find((t) => t.id === msg.buzzer.teamId);
+    setBuzz((b) => ({
+      id: (b?.id ?? 0) + 1,
+      name: msg.buzzer.name,
+      color: team?.color ?? 0,
+      mine: msg.buzzer.teamId === myId,
+    }));
+  });
+  return buzz;
+}
+
 /** Shown while the connection is being re-established. */
 export function ConnectionBanner() {
   const { status } = useGameConnection();
@@ -150,29 +168,23 @@ export function ConnectionBanner() {
   );
 }
 
-export function RoundCounter({ lobby }: { lobby: LobbyState }) {
+export function roundLabel(lobby: LobbyState): string {
   const { settings } = lobby;
   const round = Math.max(lobby.round.number, 1);
-  return (
-    <Chip
-      label={
-        settings.winMode === "rounds"
-          ? `Runde ${round} / ${settings.totalRounds}`
-          : `Runde ${round} · Ziel ${settings.targetPoints} P.`
-      }
-      color={colors.yellow}
-    />
-  );
+  return settings.winMode === "rounds"
+    ? `Runde ${round} von ${settings.totalRounds}`
+    : `Runde ${round}, Ziel ${settings.targetPoints} Punkte`;
+}
+
+export function RoundCounter({ lobby }: { lobby: LobbyState }) {
+  return <Chip label={roundLabel(lobby)} />;
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   board: {
-    borderWidth: border.width,
-    borderBottomWidth: border.edge,
-    borderColor: colors.ink,
     borderRadius: radius.md,
-    backgroundColor: colors.card,
+    backgroundColor: colors.surface,
     overflow: "hidden",
   },
   boardRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md, paddingVertical: 10 },
@@ -185,14 +197,13 @@ const styles = StyleSheet.create({
   overview: { gap: space.md },
   tiles: { flexDirection: "row", gap: space.sm },
   tile: {
+    backgroundColor: colors.card,
     flex: 1,
     alignItems: "center",
     gap: 2,
     paddingVertical: space.sm + 2,
     paddingHorizontal: 4,
     borderRadius: radius.md,
-    borderWidth: 2,
-    borderColor: colors.ink,
   },
   tileIcon: { fontSize: 22 },
   tileValue: { fontFamily: fonts.bold, fontSize: 26, color: colors.ink, textAlign: "center" },
@@ -202,12 +213,12 @@ const styles = StyleSheet.create({
   hint: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, lineHeight: 19 },
   teamCardName: { flex: 1, fontFamily: fonts.bold, fontSize: 19, color: colors.ink },
   song: { flexDirection: "row", alignItems: "center", gap: space.md },
-  cover: { width: 76, height: 76, borderRadius: radius.sm, borderWidth: 2, borderColor: colors.ink },
-  coverEmpty: { backgroundColor: colors.lilac, alignItems: "center", justifyContent: "center" },
+  cover: { width: 76, height: 76, borderRadius: radius.sm },
+  coverEmpty: { backgroundColor: colors.faint, alignItems: "center", justifyContent: "center" },
   coverNote: { fontSize: 36, color: colors.card },
   caption: { fontFamily: fonts.medium, fontSize: 12, color: colors.muted, textTransform: "uppercase", letterSpacing: 1 },
   songTitle: { fontFamily: fonts.bold, fontSize: 19, color: colors.ink },
   songArtist: { fontFamily: fonts.regular, fontSize: 16, color: colors.muted },
-  banner: { backgroundColor: colors.yellow, paddingVertical: 6, borderBottomWidth: 2, borderColor: colors.ink },
+  banner: { backgroundColor: colors.accentSoft, paddingVertical: 6 },
   bannerText: { fontFamily: fonts.medium, textAlign: "center", color: colors.ink },
 });

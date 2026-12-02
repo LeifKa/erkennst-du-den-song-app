@@ -35,14 +35,24 @@ export function playSfx(name: Sfx): void {
   }
 }
 
+// Haptics are decoration too. Some platforms (web) throw synchronously
+// instead of rejecting, so guard both ways.
+function haptic(run: () => Promise<void>): void {
+  try {
+    run().catch(() => {});
+  } catch {
+    // no vibration motor / not supported
+  }
+}
+
 export function buzzHaptic(): void {
-  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+  haptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy));
 }
 
 export function successHaptic(): void {
-  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
 }
 
 export function errorHaptic(): void {
-  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+  haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error));
 }
