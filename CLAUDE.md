@@ -132,7 +132,7 @@ erkennst-du-den-song/
         └── sound.ts, storage.ts, useCountdown.ts
 ```
 
-GitHub-Repo: <https://github.com/LeifKa/Erkennst_du_den_Song-App>. Branch `main`.
+GitHub-Repo: <https://github.com/LeifKa/erkennst-du-den-song-app>. Branch `main`.
 
 ## Spielregeln im Code
 
@@ -168,7 +168,7 @@ Gewünschter Ablauf, Entscheidungen und Umsetzungsplan: `docs/programmablauf.md`
 - Dev-Server: `npm run dev` aus Repo-Root. App: `cd app && npx expo start`.
 - **Testtisch am Laptop:** `npm run dev` + `npm run web` (Expo Web, Port 8081), dann `http://localhost:3000/phones.html`: Host + Team-Handys als Handy-Rahmen nebeneinander, per Maus bedienbar. Jeder Rahmen hat `?device=<name>` → eigene `clientId` (Web: URL-Param, sonst `sessionStorage` pro Tab). Der Browser-Host hostet über den Dev-Server; `/info` liefert dessen WLAN-IP für den QR-Code, damit ein echtes Handy mitspielen kann (Windows-Firewall muss Node auf Port 3000 erlauben). Spotify im Browser braucht die Redirect-URI aus den Einstellungen (mit `127.0.0.1` öffnen) im Spotify-Dashboard.
 - Expo Go reicht für Spieler-Flow und Hosten über den Dev-Server. Für Hosten auf dem Handy, mDNS und Spotify-Login: Development Build (`cd app && npm run build:dev`, EAS Cloud-Build — lokal ist kein Android SDK installiert).
-- **Verteilung Android:** Fester Link auf die neueste APK: `https://github.com/LeifKa/Erkennst_du_den_Song-App/releases/latest/download/erkennst-du-den-song.apk` (in der App unter Einstellungen → App weitergeben als QR-Code). Neue APK per GitHub Action `.github/workflows/android-release.yml` (manuell unter Actions starten oder Tag `apk-*` pushen): baut Profil `preview` auf EAS, legt ein GitHub-Release an. Braucht Repo-Secret `EXPO_TOKEN` und ein öffentliches Repo. iOS-App nur mit Apple Developer Program (TestFlight); iPhone-Spieler nutzen den Browser-Buzzer.
+- **Verteilung Android:** Fester Link auf die neueste APK: `https://github.com/LeifKa/erkennst-du-den-song-app/releases/latest/download/erkennst-du-den-song.apk` (in der App unter Einstellungen → App weitergeben als QR-Code). Neue APK per GitHub Action `.github/workflows/android-release.yml` (manuell unter Actions starten oder Tag `apk-*` pushen): baut Profil `preview` auf EAS, legt ein GitHub-Release an. Braucht Repo-Secret `EXPO_TOKEN` und ein öffentliches Repo. iOS-App nur mit Apple Developer Program (TestFlight); iPhone-Spieler nutzen den Browser-Buzzer.
 - **OTA-Updates:** `expo-updates` mit Channels (`development`/`preview`/`production`), `runtimeVersion: appVersion`. JS-Änderungen verteilen: `cd app && npm run update` (Channel `preview`). Neuer Build nur bei nativen Änderungen oder neuer `version` in `app.json`.
 - **Hinweis:** Globales `expo-cli` ist seit 2023 deprecated. Stattdessen `npx create-expo-app` zum Scaffolden und `npx expo …` für projektinterne Befehle.
 

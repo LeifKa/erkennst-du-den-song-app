@@ -20,7 +20,7 @@ export const WEB_JOIN_PATH = "/join";
 
 /** Always the newest Android APK (GitHub release, see .github/workflows/android-release.yml). */
 export const APP_DOWNLOAD_URL =
-  "https://github.com/LeifKa/Erkennst_du_den_Song-App/releases/latest/download/erkennst-du-den-song.apk";
+  "https://github.com/LeifKa/erkennst-du-den-song-app/releases/latest/download/erkennst-du-den-song.apk";
 
 export interface JoinTarget {
   host: string;

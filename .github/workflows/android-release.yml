@@ -1,7 +1,7 @@
 # Builds the Android APK on EAS and publishes it as a GitHub release.
 #
 # Result: one link that never changes and always points at the newest APK
-#   https://github.com/LeifKa/Erkennst_du_den_Song-App/releases/latest/download/erkennst-du-den-song.apk
+#   https://github.com/LeifKa/erkennst-du-den-song-app/releases/latest/download/erkennst-du-den-song.apk
 # (the app shows it as a QR code under Einstellungen → App weitergeben).
 #
 # Start it: GitHub → Actions → "Android-APK veröffentlichen" → Run workflow,

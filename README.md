@@ -49,7 +49,7 @@ iOS works the same way (`npx eas-cli build --profile development --platform ios`
 **Players don't need the app.** The host's QR code is a web link (`http://<host-ip>:<port>/join?code=ABCD`). The phone camera opens it in the browser, and the host phone serves a buzzer page itself (`app/src/net/buzzerPage.ts`). This works on iPhones too. The page stores its client id and lobby in `localStorage`, so closing the tab or locking the phone keeps the team: opening the link again rejoins automatically.
 
 **Android app:** one permanent link to the newest APK, also shown as a QR code in the app under Settings → App weitergeben:
-<https://github.com/LeifKa/Erkennst_du_den_Song-App/releases/latest/download/erkennst-du-den-song.apk>
+<https://github.com/LeifKa/erkennst-du-den-song-app/releases/latest/download/erkennst-du-den-song.apk>
 
 - New APK (only for native changes or a new `version`): GitHub → Actions → "Android-APK veröffentlichen" → Run workflow. The workflow (`.github/workflows/android-release.yml`) builds the `preview` profile on EAS and publishes it as a GitHub release.
 - One-time setup: create an Expo access token (expo.dev → Account settings → Access tokens) and add it as the repository secret `EXPO_TOKEN`. The repo has to be public, otherwise the download link needs a GitHub login.
