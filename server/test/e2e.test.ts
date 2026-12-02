@@ -105,7 +105,7 @@ describe("host stack end to end", () => {
   it("rejects requests with readable errors", async () => {
     const c = new TestClient(url);
     await c.client.connect();
-    await assert.rejects(c.client.request({ t: "lobby:join", code: "QQQQ", name: "x", clientId: "x" }), /Lobby nicht gefunden/);
+    await assert.rejects(c.client.request({ t: "lobby:join", code: "QQQQ", name: "x", clientId: "x" }), /Lobby QQQQ gibt es dort nicht/);
     c.client.close();
   });
 });

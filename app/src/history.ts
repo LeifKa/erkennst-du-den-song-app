@@ -38,13 +38,13 @@ export async function loadSessions(): Promise<SessionRecord[]> {
   }
 }
 
-/** Saves (or updates) the game in `lobby`. Games without a single played round are not worth keeping. */
+/** Saves (or updates) the game in `lobby`. Games without teams (solo test) or a single played round are not worth keeping. */
 export async function recordSession(
   lobby: LobbyState,
   role: "host" | "player",
   myId: string,
 ): Promise<void> {
-  if (lobby.phase === "lobby" || lobby.history.length === 0) return;
+  if (lobby.phase === "lobby" || lobby.history.length === 0 || lobby.teams.length === 0) return;
   const teamName = (id: string | null) => lobby.teams.find((t) => t.id === id)?.name ?? null;
   const sessions = await loadSessions();
   const previous = sessions.find((s) => s.id === lobby.gameId);

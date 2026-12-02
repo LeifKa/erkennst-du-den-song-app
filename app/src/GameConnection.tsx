@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_PORT, type ClientMessage, type LobbyState, type ServerMessage } from "./engine/protocol";
+import { runningVersion } from "./appVersion";
 import { embeddedServerDiagnostics, startEmbeddedServer, stopEmbeddedServer } from "./host/HostServer";
 import { recordSession } from "./history";
 import { canHostOnDevice } from "./native";
@@ -179,7 +180,9 @@ export function GameConnectionProvider({ children }: { children: ReactNode }) {
         stopEmbeddedServer(); // endLobby only does this once the role is set
         // Show what the server saw, so a failure on the phone can be diagnosed without adb.
         const message = e instanceof Error ? e.message : String(e);
-        throw new Error(`${message}\n\nServer-Protokoll:\n${embeddedServerDiagnostics() || "(leer)"}`);
+        throw new Error(
+          `${message}\n\nVersion: ${runningVersion()}\nServer-Protokoll:\n${embeddedServerDiagnostics() || "(leer)"}`,
+        );
       }
       throw e;
     }
@@ -190,7 +193,13 @@ export function GameConnectionProvider({ children }: { children: ReactNode }) {
     const clientId = await loadClientId();
     const url = toWsUrl(address, DEFAULT_PORT);
     try {
-      const client = await connect(url);
+      const client = await connect(url).catch((e: Error) => {
+        throw new Error(
+          `${e.message}\n\nSeid ihr im selben WLAN wie der Host (kein Gast-WLAN, mobile Daten und VPN aus)? ` +
+            `Test: ${url.replace("ws://", "http://")} im Handy-Browser öffnen. ` +
+            "Lädt auch das nicht, trennt der Router die Geräte voneinander oder die App beim Host ist nicht offen.",
+        );
+      });
       roleRef.current = "player";
       const state = await client.request({ t: "lobby:join", code, name, clientId });
       membershipRef.current = { code: state.code, name };

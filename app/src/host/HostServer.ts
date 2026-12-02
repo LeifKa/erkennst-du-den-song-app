@@ -63,7 +63,10 @@ export async function startEmbeddedServer(): Promise<RunningServer> {
           txt: { code },
         })
         .then((service) => published.set(code, service.name))
-        .catch((e) => console.warn("mDNS publish failed", e));
+        .catch((e) => {
+          diag(`mDNS-Anmeldung fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
+          console.warn("mDNS publish failed", e);
+        });
     },
     onLobbyClosed(code) {
       const name = published.get(code);

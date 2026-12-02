@@ -25,6 +25,31 @@ function view(buf: Buffer, start: number, end = buf.length): Buffer {
   return Buffer.from(buf.buffer, buf.byteOffset + start, Math.max(0, Math.min(end, buf.length) - start));
 }
 
+// The read path also avoids the polyfill's indexOf/toString("latin1")/readUInt*:
+// plain byte arithmetic behaves the same on every JS engine.
+
+/** Index of CR LF CR LF (end of the HTTP head), or -1. */
+function findHeadEnd(bytes: Uint8Array): number {
+  for (let i = 0; i + 3 < bytes.length; i++) {
+    if (bytes[i] === 13 && bytes[i + 1] === 10 && bytes[i + 2] === 13 && bytes[i + 3] === 10) return i;
+  }
+  return -1;
+}
+
+function latin1(bytes: Uint8Array, start: number, end: number): string {
+  let out = "";
+  for (let i = start; i < end; i++) out += String.fromCharCode(bytes[i]);
+  return out;
+}
+
+function uint16(bytes: Uint8Array, at: number): number {
+  return (bytes[at] << 8) | bytes[at + 1];
+}
+
+function uint32(bytes: Uint8Array, at: number): number {
+  return ((bytes[at] << 24) >>> 0) + ((bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]);
+}
+
 const HANDSHAKE_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_HEADER_BYTES = 8 * 1024;
 const MAX_MESSAGE_BYTES = 1024 * 1024;
@@ -133,13 +158,13 @@ class Connection implements WsConnection {
   }
 
   private readHandshake(): void {
-    const end = this.buf.indexOf("\r\n\r\n");
+    const end = findHeadEnd(this.buf);
     if (end < 0) {
       this.trace(`${this.buf.length} Byte empfangen, Header unvollständig`);
       if (this.buf.length > MAX_HEADER_BYTES) this.teardown();
       return;
     }
-    const head = view(this.buf, 0, end).toString("latin1");
+    const head = latin1(this.buf, 0, end);
     this.buf = view(this.buf, end + 4);
     const headers = parseHeaders(head);
     const key = headers["sec-websocket-key"];
@@ -187,12 +212,12 @@ class Connection implements WsConnection {
       let offset = 2;
       if (len === 126) {
         if (this.buf.length < 4) return;
-        len = this.buf.readUInt16BE(2);
+        len = uint16(this.buf, 2);
         offset = 4;
       } else if (len === 127) {
         if (this.buf.length < 10) return;
-        if (this.buf.readUInt32BE(2) !== 0) return this.fail();
-        len = this.buf.readUInt32BE(6);
+        if (uint32(this.buf, 2) !== 0) return this.fail();
+        len = uint32(this.buf, 6);
         offset = 10;
       }
       // Clients must mask every frame (RFC 6455 §5.1).

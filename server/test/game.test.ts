@@ -99,7 +99,7 @@ describe("GameServer", () => {
         state.teams.map((t: any) => [t.id, t.name, t.score, t.connected, t.ready]),
         [["P", "Die Füchse", 0, true, false]],
       );
-      assert.equal(h.error("p", { t: "lobby:join", code: "ZZZZ", name: "x", clientId: "P" }), "Lobby nicht gefunden");
+      assert.equal(h.error("p", { t: "lobby:join", code: "ZZZZ", name: "x", clientId: "P" }), "Host erreicht, aber Lobby ZZZZ gibt es dort nicht. Stimmt der Code?");
     });
 
     it("needs a unique team name", () => {
@@ -159,9 +159,33 @@ describe("GameServer", () => {
       assert.ok(state.teams.every((t) => !t.ready), "ready is reset for the next game");
     });
 
-    it("needs at least one team to start", () => {
+    it("can be played through without teams (solo test), and teams may join later", () => {
+      const code = setupLobby(h, []);
+      h.ok("host", { t: "game:start" });
+      h.ok("host", { t: "round:start", song: null });
+      h.ok("host", { t: "round:skip" });
+      h.connect("a");
+      h.ok("a", { t: "lobby:join", code, name: "Rot", clientId: "A" });
+      h.ok("host", { t: "round:start", song: null });
+      h.ok("a", { t: "buzz" });
+      h.ok("host", { t: "round:judge", points: 1 });
+      h.ok("host", { t: "game:finish" });
+      assert.equal(h.state("host").phase, "finished");
+      assert.equal(h.score("Rot"), 1);
+    });
+
+    it("finishes and restarts without any team", () => {
       setupLobby(h, []);
-      assert.equal(h.error("host", { t: "game:start" }), "Mindestens ein Team nötig");
+      h.ok("host", { t: "game:start" });
+      h.ok("host", { t: "game:finish" });
+      h.ok("host", { t: "game:restart" });
+      assert.equal(h.state("host").phase, "lobby");
+    });
+
+    it("does not start while all teams are disconnected", () => {
+      setupLobby(h, [["a", "Rot"]]);
+      h.game.disconnect("a");
+      assert.equal(h.error("host", { t: "game:start" }), "Kein Team ist verbunden");
     });
   });
 

@@ -233,7 +233,7 @@ export class GameServer {
   private joinLobby(connId: string, conn: Conn, code: string, rawName: string, clientId: string): LobbyState {
     if (!clientId) throw new GameError("clientId fehlt");
     const lobby = this.lobbies.get(normalizeCode(code));
-    if (!lobby) throw new GameError("Lobby nicht gefunden");
+    if (!lobby) throw new GameError(`Host erreicht, aber Lobby ${normalizeCode(code)} gibt es dort nicht. Stimmt der Code?`);
     const isHost = clientId === lobby.hostId;
 
     // Validate before touching any state, so a rejected join changes nothing.
@@ -379,8 +379,9 @@ export class GameServer {
 
   private startGame(lobby: Lobby): void {
     if (lobby.phase !== "lobby") throw new GameError("Spiel läuft schon");
+    // An empty lobby may start: the host tries the app alone (teams can still join later).
     const active = [...lobby.teams.values()].filter((t) => t.connected);
-    if (active.length === 0) throw new GameError("Mindestens ein Team nötig");
+    if (lobby.teams.size > 0 && active.length === 0) throw new GameError("Kein Team ist verbunden");
     if (active.some((t) => !t.ready)) throw new GameError("Noch nicht alle Teams sind bereit");
     lobby.phase = "playing";
     lobby.gameId = randomId();
